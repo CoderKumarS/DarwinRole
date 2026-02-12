@@ -1,0 +1,52 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "This is the backend for minor project",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "tsc-watch --onSuccess \"nodemon dist/server.js\"",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "imports": {
+    "#app": "./dist/app.js",
+    "#config/*": "./dist/config/*",
+    "#middleware/*": "./dist/middleware/*",
+    "#model/*": "./dist/model/*",
+    "#service/*": "./dist/service/*",
+    "#utils/*": "./dist/utils/*",
+    "#route/*": "./dist/route/*",
+    "#controller/*": "./dist/controller/*",
+    "#types/*": "./dist/types/*"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cloudinary": "^2.9.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "imagekit": "^6.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.1.5",
+    "mongoose-aggregate-paginate-v2": "^1.1.4",
+    "multer": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^25.2.2",
+    "nodemon": "^3.1.11",
+    "prettier": "^3.8.1",
+    "tsc-watch": "^7.2.0",
+    "typescript": "^5.9.3"
+  }
+}
