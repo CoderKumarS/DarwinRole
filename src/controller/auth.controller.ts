@@ -1,39 +1,18 @@
-import { type Request, type Response, type CookieOptions } from "express";
+import type { Request, Response } from "express";
 import employeeModel from "#model/employee.model.js";
 import { ApiError } from "#utils/apiError.js";
 import { asyncHandler } from "#utils/asyncHandler.js";
 import { ApiResponse } from "#utils/apiResponse.js";
-import { type Types } from "mongoose";
 import jwt, { type Secret } from "jsonwebtoken";
 import type { refreshTokenJWTPayload } from "#types/types.js";
+import { generateTokens } from "#utils/generateToken.js";
+import { cookieOptions } from "#utils/constants.js";
 
-const generateTokens = async (userId: Types.ObjectId) => {
-    try {
-        const user = await employeeModel.findById(userId);
-
-        if (!user) {
-            throw new ApiError(404, "User not found");
-        }
-
-        const accessToken = user.generateAccessToken();
-        const refreshToken = user.generateRefreshToken();
-
-        user.refreshToken = refreshToken;
-        await user.save({ validateBeforeSave: false });
-
-        return { accessToken, refreshToken };
-    } catch (error: any) {
-        throw new ApiError(500, error.message);
-    }
-}
-
-// set refresh token in cookie
-const cookieOptions: CookieOptions = {
-    httpOnly: true,
-    secure: true,
-    sameSite: "strict",
-};
-
+/**
+ * @description Register new employee
+ * @route POST /api/auth/register
+ * @access Public
+ */
 const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     // get user details from request body
     const {
@@ -73,6 +52,7 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     if (isAnyFieldEmpty) {
         throw new ApiError(400, "Required fields cannot be empty strings");
     }
+
     // check if user already exists
     const existedEmployee = await employeeModel.findOne({
         $or: [{ email }, { name }]
@@ -81,6 +61,7 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     if (existedEmployee) {
         throw new ApiError(409, "Employee already exists");
     }
+    
     // create employee object
     const employee = await employeeModel.create({
         name,
@@ -99,9 +80,9 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
 
     // remove password and refresh token
     // check user creation
-    const createdEmployee = await employeeModel.findById(employee._id).select(
-        "-password -refreshToken"
-    );
+    const createdEmployee = employee.toObject();
+    const { password: savedPassword, refreshToken: savedRefreshToken, __v, ...user } = createdEmployee;
+
     if (!createdEmployee) {
         throw new ApiError(500, "User not created");
     }
@@ -109,11 +90,15 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     return res
         .status(201)
         .json(
-            new ApiResponse(201, createdEmployee, "Employee registered successfully")
+            new ApiResponse(201, user, "Employee registered successfully")
         );
 });
 
-
+/**
+ * @description Login employee
+ * @route POST /api/auth/login
+ * @access Public
+ */
 const loginEmployee = asyncHandler(async (req: Request, res: Response) => {
     // get user details from request body
     const {
@@ -159,17 +144,16 @@ const loginEmployee = asyncHandler(async (req: Request, res: Response) => {
         );
 });
 
+/**
+ * @desc Logout employee
+ * @route POST /api/auth/logout
+ * @access Private
+ */
 const logoutEmployee = asyncHandler(async (req: Request, res: Response) => {
     const employee = await employeeModel.findByIdAndUpdate(
         req.user?._id,
-        {
-            $set: {
-                refreshToken: undefined
-            }
-        },
-        {
-            new: true
-        }
+        { $set: { refreshToken: undefined } },
+        { new: true }
     );
     if (!employee) {
         throw new ApiError(404, "User not found");
@@ -184,6 +168,11 @@ const logoutEmployee = asyncHandler(async (req: Request, res: Response) => {
         );
 });
 
+/**
+ * @desc Refresh access token
+ * @route POST /api/auth/refresh-token
+ * @access Private
+ */
 const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
     try {
         // get refresh token from cookie or header
@@ -213,7 +202,7 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
         }
 
         // generate new access token and refresh token
-        const { accessToken, refreshToken: newRefreshToken } = await generateTokens(employee._id);
+        const { accessToken, refreshToken: newRefreshToken } = await generateTokens(employee._id, true);
 
         // remove password and refresh token
         return res
@@ -231,4 +220,5 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(401, error.message);
     }
 });
+
 export { loginEmployee, registerEmployee, logoutEmployee, refreshAccessToken };

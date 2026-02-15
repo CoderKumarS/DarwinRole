@@ -7,6 +7,9 @@ import cors from 'cors';
 import logs from '#middleware/logger.middleware.js';
 import main from '#route/main.route.js';
 import authRoute from '#route/auth.route.js';
+import projectRoute from '#route/project.route.js';
+import teamRoute from '#route/team.route.js';
+import roleRoute from '#route/role.route.js';
 import { LIMIT } from '#utils/constants.js';
 
 const app: Application = express();
@@ -36,5 +39,8 @@ app.use(cookieParser());
 // 2. Routes
 app.use('/', main);
 app.use('/api/v1/auth', authRoute);
+app.use('/api/v1/projects', projectRoute);
+app.use('/api/v1/teams',teamRoute);
+app.use('/api/v1/roles',roleRoute);
 
 export default app;

@@ -27,3 +27,17 @@ export interface IProject {
 
     status: ProjectStatus;
 }
+
+export interface ValidationResponse {
+  valid: boolean;
+  statusCode: number;
+  message: string;
+}
+
+export interface CreateProjectInput {
+  name?: string;
+  keywords?: string[];
+  description?: string;
+  duration?: number;
+  budget?: number;
+}

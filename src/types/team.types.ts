@@ -11,6 +11,7 @@ export interface ITeam {
     project: Types.ObjectId;
     manager: Types.ObjectId; // Employee
     members: ITeamMember[];
+    status: "DRAFT" | "INVITATIONS_SENT" | "WAITING" | "CONFIRMED" | "FAILED";
     createdAt?: Date;
     updatedAt?: Date;
 }

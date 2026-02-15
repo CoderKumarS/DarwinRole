@@ -30,4 +30,5 @@ const projectSchema = new Schema<IProject>({
 
 }, { timestamps: true });
 
-export const Project = model<IProject>("Project", projectSchema);
+const Project = model<IProject>("Project", projectSchema);
+export default Project;

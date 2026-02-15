@@ -12,4 +12,5 @@ export interface IRole {
   requiredSkills: IRequiredSkill[];
   numberOfPositions: number;
   priorityLevel: number;
+  minimumLevel: number;
 }

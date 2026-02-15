@@ -19,6 +19,11 @@ const teamMemberSchema = new Schema(
             min: 0,
             max: 100,
         },
+        invitationStatus: {
+            type: String,
+            enum: ["PENDING", "ACCEPTED", "REJECTED"],
+            default: "PENDING",
+        },
     },
     { _id: false }
 );
@@ -36,9 +41,19 @@ const teamSchema = new Schema<ITeam>(
             ref: "Employee",
             required: true,
         },
-        members: [teamMemberSchema],
+        status: {
+            type: String,
+            enum: ["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FAILED"],
+            default: "DRAFT",
+        },
+        members: [teamMemberSchema]
+
     },
     { timestamps: true }
 );
 
-export const Team = model<ITeam>("Team", teamSchema);
+teamSchema.index({ project: 1 }, { unique: true });
+
+const Team = model<ITeam>("Team", teamSchema);
+
+export default Team;

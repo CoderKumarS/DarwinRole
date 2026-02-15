@@ -4,7 +4,7 @@ import jwt, { type Secret } from "jsonwebtoken";
 import { type IEmployee, AvailabilityStatus } from "#types/employee.types.js";
 
 const skillSchema = new Schema({
-    name: {
+    skillName: {
         type: String,
         required: true
     },
