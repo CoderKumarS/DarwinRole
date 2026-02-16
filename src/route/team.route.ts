@@ -3,7 +3,10 @@ import {
     createDraftTeam,
     updateDraftTeam,
     deleteDraftTeam,
-    getDraftTeams
+    getDraftTeams,
+    generateRoleSuggestions,
+    selectCandidate,
+    updateTeamStatus
 } from "#controller/team.controller.js";
 
 import { verifyJWT } from "#middleware/auth.middleware.js";
@@ -22,4 +25,12 @@ router.route("/:id")
     .patch(updateDraftTeam) // Update draft team
     .delete(deleteDraftTeam); // Delete draft team
 
+router.route("/:id/suggest")
+    .post(generateRoleSuggestions); // Generate role suggestions
+
+router.route("/:id/select-candidate")
+    .post(selectCandidate); // Select candidate
+
+router.route("/:id/status")
+    .patch(updateTeamStatus); // Update team status
 export default router;

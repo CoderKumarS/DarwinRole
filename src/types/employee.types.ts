@@ -7,7 +7,7 @@ export enum AvailabilityStatus {
 }
 
 export interface ISkill {
-    name: string;
+    skillName: string;
     level: number;
     yearsExperience: number;
 }

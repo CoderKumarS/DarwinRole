@@ -4,7 +4,11 @@ import Team from "#model/team.model.js";
 import Project from "#model/project.model.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import { ApiError } from "#utils/apiError.js";
-
+import Role from "#model/role.model.js";
+import matchEmployeesToRole from "#utils/matchingEngine.js";
+import { Types } from "mongoose";
+import { validateStatusTransition } from "#service/teams/teamLifecycle.service.js";
+import { validateTeamBeforeFinalize } from "#service/teams/teamValidation.service.js";
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -59,7 +63,7 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * @description Get draft teams
- * @route GET /api/v1/teams/draft
+ * @route GET /api/v1/teams
  * @access Private
  */
 const getDraftTeams = asyncHandler(async (req: Request, res: Response) => {
@@ -76,7 +80,7 @@ const getDraftTeams = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * @description Update draft team
- * @route PUT /api/v1/teams/draft/:id
+ * @route PUT /api/v1/teams/:id
  * @access Private
  */
 const updateDraftTeam = asyncHandler(async (req: Request, res: Response) => {
@@ -104,7 +108,7 @@ const updateDraftTeam = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * @description Delete draft team
- * @route DELETE /api/v1/teams/draft/:id
+ * @route DELETE /api/v1/teams/:id
  * @access Private
  */
 const deleteDraftTeam = asyncHandler(async (req: Request, res: Response) => {
@@ -127,4 +131,215 @@ const deleteDraftTeam = asyncHandler(async (req: Request, res: Response) => {
     }
 });
 
-export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam };
+/**
+ * @description Generate role suggestions for draft team
+ * @route POST /api/v1/teams/:id/suggest
+ * @access Private
+ */
+const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response) => {
+    try {
+        const { id: teamId } = req.params;
+        const managerId = (req as any).user?._id;
+
+        const team = await Team.findById(teamId);
+        if (!team) {
+            throw new ApiError(404, "Team not found");
+        }
+
+        if (team.manager.toString() !== managerId.toString()) {
+            throw new ApiError(403, "Not authorized");
+        }
+
+        if (team.status !== "DRAFT") {
+            throw new ApiError(400, "Suggestions can only be generated for DRAFT teams");
+        }
+
+        const roles = await Role.find({ project: team.project });
+
+        if (!roles.length) {
+            throw new ApiError(400, "No roles defined for this project");
+        }
+
+        const storedSuggestions = [];
+
+        for (const role of roles) {
+            const matchedCandidates = await matchEmployeesToRole(
+                role._id.toString(),
+                role.numberOfPositions * 3 // 3x fallback buffer
+            );
+
+            storedSuggestions.push({
+                role: role._id,
+                candidates: matchedCandidates.map((c) => ({
+                    employee: new Types.ObjectId(c.employeeId),
+                    score: c.score,
+                })),
+            });
+        }
+
+        team.suggestions = storedSuggestions;
+        await team.save();
+
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                team,
+                "Role suggestions generated successfully"
+            )
+        );
+    } catch (error: any) {
+        throw new ApiError(error.statusCode, error.message);
+    }
+});
+
+/**
+ * @description Select members for draft team
+ * @route POST /api/v1/teams/:id/select-members
+ * @access Private
+ */
+const selectCandidate = asyncHandler(async (req: Request, res: Response) => {
+    const { id: teamId } = req.params;
+    const managerId = (req as any).user?._id;
+
+    const { roleId, employeeId, allocationPercentage } = req.body;
+
+    if (!roleId || !employeeId) {
+        throw new ApiError(400, "roleId and employeeId are required");
+    }
+
+    const team = await Team.findById(teamId);
+
+    if (!team) {
+        throw new ApiError(404, "Team not found");
+    }
+
+    // Authorization
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized to modify this team");
+    }
+
+    // Status validation
+    if (team.status !== "DRAFT") {
+        throw new ApiError(400, "Cannot modify team after invitations sent");
+    }
+
+    // Prevent duplicate employee selection
+    const alreadyAdded = team.members.some(
+        (m) => m.employee.toString() === employeeId
+    );
+
+    if (alreadyAdded) {
+        throw new ApiError(400, "Employee already selected");
+    }
+
+    // Validate role exists
+    const role = await Role.findById(roleId);
+
+    if (!role) {
+        throw new ApiError(404, "Role not found");
+    }
+
+    // Check role capacity
+    const alreadyFilled = team.members.filter(
+        (m) => m.role.toString() === roleId
+    ).length;
+
+    if (alreadyFilled >= role.numberOfPositions) {
+        throw new ApiError(400, "All positions for this role are already filled");
+    }
+
+    // Find suggestion entry
+    const roleSuggestion = team.suggestions.find(
+        (r) => r.role.toString() === roleId
+    );
+
+    if (!roleSuggestion) {
+        throw new ApiError(404, "Role suggestion not found");
+    }
+
+    const candidate = roleSuggestion.candidates.find(
+        (c) => c.employee.toString() === employeeId
+    );
+
+    if (!candidate) {
+        throw new ApiError(404, "Employee not found in suggestions");
+    }
+
+    if (candidate.selected) {
+        throw new ApiError(400, "Candidate already selected");
+    }
+
+    // Allocation validation
+    const allocation = allocationPercentage || 100;
+
+    if (allocation < 0 || allocation > 100) {
+        throw new ApiError(400, "Allocation must be between 0 and 100");
+    }
+
+    // Add to team members
+    team.members.push({
+        employee: new Types.ObjectId(employeeId),
+        role: new Types.ObjectId(roleId),
+        allocationPercentage: allocation,
+    });
+
+    // Mark suggestion as selected
+    candidate.selected = true;
+
+    await team.save();
+
+    return res.status(200).json(
+        new ApiResponse(200, team, "Candidate selected successfully")
+    );
+});
+
+/**
+ * @description Update team status
+ * @route PATCH /api/v1/teams/:id/status
+ * @access Private
+ */
+const updateTeamStatus = asyncHandler(async (req: Request, res: Response) => {
+
+    const { id: teamId } = req.params;
+    const managerId = (req as any).user?._id;
+
+    if (!managerId) {
+        throw new ApiError(401, "Unauthorized");
+    }
+
+    const team = await Team.findById(teamId);
+    if (!team) {
+        throw new ApiError(404, "Team not found");
+    }
+
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized");
+    }
+
+    const { status } = req.body;
+
+    if (!status) {
+        throw new ApiError(400, "Status is required");
+    }
+
+    if (!["DRAFT", "FINALIZED", "ACTIVE", "COMPLETED"].includes(status)) {
+        throw new ApiError(400, "Invalid status");
+    }
+
+    if (team.status === status) {
+        throw new ApiError(400, "Team is already in this status");
+    }
+
+    validateStatusTransition(team.status, status);
+    await validateTeamBeforeFinalize(team, status);
+
+    team.status = status;
+    await team.save();
+
+    return res.status(200).json(
+        new ApiResponse(200, team, "Team status updated successfully")
+    );
+});
+
+
+export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus };

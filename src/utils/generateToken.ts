@@ -25,10 +25,11 @@ const generateTokens = async (userId: Types.ObjectId, checkToken: boolean = fals
             try {
                 const decoded = jwt.verify(
                     refreshToken,
-                    process.env.REFRESH_TOKEN_SECRET as string, // Note: Use Refresh Secret here!
-                    { clockTolerance: 30 }
+                    process.env.REFRESH_TOKEN_SECRET as string,
+                    { clockTolerance: 30 } // 30 seconds tolerance
                 ) as refreshTokenJWTPayload;
 
+                // Get time left in seconds
                 const timeLeft = (decoded.exp || 0) - Math.floor(Date.now() / 1000);
 
                 // If less than 5 mins left, rotate it

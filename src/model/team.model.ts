@@ -1,6 +1,37 @@
 import { Schema, model } from "mongoose";
 import { type ITeam } from "#types/team.types.js";
 
+const suggestedCandidateSchema = new Schema(
+    {
+        employee: {
+            type: Schema.Types.ObjectId,
+            ref: "Employee",
+            required: true,
+        },
+        score: {
+            type: Number,
+            required: true,
+        },
+        selected: {
+            type: Boolean,
+            default: false,
+        },
+    },
+    { _id: false }
+);
+
+const roleSuggestionSchema = new Schema(
+    {
+        role: {
+            type: Schema.Types.ObjectId,
+            ref: "Role",
+            required: true,
+        },
+        candidates: [suggestedCandidateSchema],
+    },
+    { _id: false }
+);
+
 const teamMemberSchema = new Schema(
     {
         employee: {
@@ -18,11 +49,6 @@ const teamMemberSchema = new Schema(
             required: true,
             min: 0,
             max: 100,
-        },
-        invitationStatus: {
-            type: String,
-            enum: ["PENDING", "ACCEPTED", "REJECTED"],
-            default: "PENDING",
         },
     },
     { _id: false }
@@ -43,11 +69,11 @@ const teamSchema = new Schema<ITeam>(
         },
         status: {
             type: String,
-            enum: ["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FAILED"],
+            enum: ["DRAFT", "FINALIZED", "ACTIVE", "COMPLETED"],
             default: "DRAFT",
         },
-        members: [teamMemberSchema]
-
+        members: [teamMemberSchema],
+        suggestions: [roleSuggestionSchema],
     },
     { timestamps: true }
 );

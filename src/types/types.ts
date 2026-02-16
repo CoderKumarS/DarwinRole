@@ -47,3 +47,9 @@ export interface accessTokenJWTPayload extends JwtPayload {
 export interface refreshTokenJWTPayload extends JwtPayload {
     _id: string;
 }
+
+// 7. Match Result
+export type MatchResult = {
+    employeeId: string;
+    score: number;
+};
