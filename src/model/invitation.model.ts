@@ -3,9 +3,9 @@ import { type IInvitation } from "#types/invitation.types.js";
 
 const invitationSchema = new Schema<IInvitation>(
     {
-        project: {
+        team: {
             type: Schema.Types.ObjectId,
-            ref: "Project",
+            ref: "Team",
             required: true,
         },
         employee: {
@@ -31,6 +31,13 @@ const invitationSchema = new Schema<IInvitation>(
         expiresAt: {
             type: Date,
             required: true,
+        },
+        sentAt: {
+            type: Date,
+            default: Date.now,
+        },
+        respondedAt: {
+            type: Date,
         },
     },
     { timestamps: true }

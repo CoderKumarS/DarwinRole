@@ -10,6 +10,7 @@ import authRoute from '#route/auth.route.js';
 import projectRoute from '#route/project.route.js';
 import teamRoute from '#route/team.route.js';
 import roleRoute from '#route/role.route.js';
+import invitationRoute from '#route/invitation.route.js';
 import { LIMIT } from '#utils/constants.js';
 
 const app: Application = express();
@@ -40,7 +41,8 @@ app.use(cookieParser());
 app.use('/', main);
 app.use('/api/v1/auth', authRoute);
 app.use('/api/v1/projects', projectRoute);
-app.use('/api/v1/teams',teamRoute);
-app.use('/api/v1/roles',roleRoute);
+app.use('/api/v1/teams', teamRoute);
+app.use('/api/v1/roles', roleRoute);
+app.use('/api/v1/invitations', invitationRoute);
 
 export default app;

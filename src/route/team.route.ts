@@ -10,6 +10,8 @@ import {
     analyzeTeamRisk
 } from "#controller/team.controller.js";
 
+import { sendInvitations as sendInvitationsController } from "#controller/invitation.controller.js";
+
 import { verifyJWT } from "#middleware/auth.middleware.js";
 
 const router = Router();
@@ -37,5 +39,8 @@ router.route("/:id/status")
 
 router.route("/:id/ai-risk-analysis")
     .get(analyzeTeamRisk); // Analyze team risk using AI
+
+router.route("/:id/send-invitations")
+    .post(sendInvitationsController); // Send invitations
 
 export default router;

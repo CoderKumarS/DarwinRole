@@ -77,7 +77,7 @@ const teamSchema = new Schema<ITeam>(
         },
         status: {
             type: String,
-            enum: ["DRAFT", "FINALIZED", "ACTIVE", "COMPLETED"],
+            enum: ["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FAILED", "ACTIVE", "COMPLETED"],
             default: "DRAFT",
         },
         members: [teamMemberSchema],

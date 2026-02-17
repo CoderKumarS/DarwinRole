@@ -61,7 +61,7 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     if (existedEmployee) {
         throw new ApiError(409, "Employee already exists");
     }
-    
+
     // create employee object
     const employee = await employeeModel.create({
         name,
