@@ -5,7 +5,8 @@ const projectSchema = new Schema<IProject>({
     name: { type: String, required: true },
     keywords: [{ type: String }],
     description: { type: String },
-    durationWeeks: { type: Number },
+
+    duration: { type: String },
     budget: { type: Number },
 
     complexityLevel: {

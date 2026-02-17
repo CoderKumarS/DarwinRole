@@ -1,31 +1,31 @@
 import { Types } from "mongoose";
 
 export enum ProjectStatus {
-    DRAFT = "DRAFT",
-    TEAM_FORMING = "TEAM_FORMING",
-    ACTIVE = "ACTIVE",
-    COMPLETED = "COMPLETED"
+  DRAFT = "DRAFT",
+  TEAM_FORMING = "TEAM_FORMING",
+  ACTIVE = "ACTIVE",
+  COMPLETED = "COMPLETED"
 }
 
 export enum ComplexityLevel {
-    LOW = "LOW",
-    MEDIUM = "MEDIUM",
-    HIGH = "HIGH"
+  LOW = "LOW",
+  MEDIUM = "MEDIUM",
+  HIGH = "HIGH"
 }
 
 export interface IProject {
-    name: string;
-    keywords: string[];
-    description?: string;
-    durationWeeks?: number;
-    budget?: number;
+  name: string;
+  keywords: string[];
+  description?: string;
+  duration?: string;
+  budget?: number;
 
-    complexityLevel: ComplexityLevel;
+  complexityLevel: ComplexityLevel;
 
-    requiredRoles: Types.ObjectId[];
-    manager: Types.ObjectId;
+  requiredRoles: Types.ObjectId[];
+  manager: Types.ObjectId;
 
-    status: ProjectStatus;
+  status: ProjectStatus;
 }
 
 export interface ValidationResponse {
@@ -38,6 +38,6 @@ export interface CreateProjectInput {
   name?: string;
   keywords?: string[];
   description?: string;
-  duration?: number;
+  duration?: string;
   budget?: number;
 }

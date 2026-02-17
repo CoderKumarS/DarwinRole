@@ -4,7 +4,7 @@ import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import Project from "#model/project.model.js";
 import Role from "#model/role.model.js";
-import { aiService } from "#service/ai.service.js";
+import { aiService } from "#service/ai/ai.service.js";
 
 const aiGenerateRoles = asyncHandler(
     async (req: Request, res: Response) => {

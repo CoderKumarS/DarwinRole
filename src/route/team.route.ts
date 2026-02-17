@@ -6,7 +6,8 @@ import {
     getDraftTeams,
     generateRoleSuggestions,
     selectCandidate,
-    updateTeamStatus
+    updateTeamStatus,
+    analyzeTeamRisk
 } from "#controller/team.controller.js";
 
 import { verifyJWT } from "#middleware/auth.middleware.js";
@@ -33,4 +34,8 @@ router.route("/:id/select-candidate")
 
 router.route("/:id/status")
     .patch(updateTeamStatus); // Update team status
+
+router.route("/:id/ai-risk-analysis")
+    .get(analyzeTeamRisk); // Analyze team risk using AI
+
 export default router;

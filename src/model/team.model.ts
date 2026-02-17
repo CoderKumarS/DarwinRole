@@ -12,6 +12,14 @@ const suggestedCandidateSchema = new Schema(
             type: Number,
             required: true,
         },
+        aiConfidence: {
+            type: Number,
+            min: 0,
+            max: 100,
+        },
+        reasoning: {
+            type: String,
+        },
         selected: {
             type: Boolean,
             default: false,
@@ -74,6 +82,16 @@ const teamSchema = new Schema<ITeam>(
         },
         members: [teamMemberSchema],
         suggestions: [roleSuggestionSchema],
+        aiAnalysis: {
+            riskLevel: {
+                type: String,
+                enum: ["LOW", "MEDIUM", "HIGH"],
+            },
+            issues: [String],
+            strengths: [String],
+            recommendation: String,
+            lastAnalyzedAt: Date,
+        },
     },
     { timestamps: true }
 );

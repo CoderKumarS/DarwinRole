@@ -1,6 +1,6 @@
 import type { CreateProjectInput, ValidationResponse } from "#types/project.types.js";
 import mongoose from "mongoose";
-import {ApiError} from "./apiError.js";
+import { ApiError } from "./apiError.js";
 export const validateCreateProject = (
   data: CreateProjectInput
 ): ValidationResponse => {
@@ -34,13 +34,13 @@ export const validateCreateProject = (
 
   if (
     duration === undefined ||
-    typeof duration !== "number" ||
-    duration <= 0
+    typeof duration !== "string" ||
+    duration.trim().length === 0
   ) {
     return {
       valid: false,
       statusCode: 400,
-      message: "Duration must be a positive number",
+      message: "Duration must be a valid string",
     };
   }
 
@@ -76,9 +76,9 @@ export const validateCreateProject = (
 };
 
 export const validateObjectId = (id: string, fieldName: string) => {
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      throw new ApiError(400, `Invalid ${fieldName}`);
-    }
-    return new mongoose.Types.ObjectId(id);
-  };
-  
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new ApiError(400, `Invalid ${fieldName}`);
+  }
+  return new mongoose.Types.ObjectId(id);
+};
+

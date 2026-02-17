@@ -19,7 +19,7 @@ export const createProject = asyncHandler(
             if (!validationResult.valid) {
                 throw new ApiError(validationResult.statusCode, validationResult.message);
             }
-            const { name, keywords, description, durationWeeks, budget } = req.body;
+            const { name, keywords, description, duration, budget } = req.body;
 
             // Get manager from auth middleware
             const managerId = (req as any).user?._id;
@@ -33,7 +33,7 @@ export const createProject = asyncHandler(
                 name,
                 keywords,
                 description,
-                durationWeeks,
+                duration,
                 budget,
                 manager: managerId,
             });

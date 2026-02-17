@@ -9,6 +9,8 @@ import matchEmployeesToRole from "#utils/matchingEngine.js";
 import { Types } from "mongoose";
 import { validateStatusTransition } from "#service/teams/teamLifecycle.service.js";
 import { validateTeamBeforeFinalize } from "#service/teams/teamValidation.service.js";
+import { aiService } from "#service/ai/ai.service.js";
+import Employee from "#model/employee.model.js";
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -160,20 +162,57 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             throw new ApiError(400, "No roles defined for this project");
         }
 
+        const project = await Project.findById(team.project);
+        if (!project) {
+            throw new ApiError(404, "Project not found");
+        }
+
         const storedSuggestions = [];
 
         for (const role of roles) {
-            const matchedCandidates = await matchEmployeesToRole(
+            // 1. Deterministic Scoring
+            const matches = await matchEmployeesToRole(
                 role._id.toString(),
-                role.numberOfPositions * 3 // 3x fallback buffer
+                role.numberOfPositions * 3 // Top 3 candidates per position
             );
+
+            const roleCandidates = [];
+
+            for (const match of matches) {
+                const employee = await Employee.findById(match.employeeId);
+                if (!employee) continue;
+
+                // 2. AI Analysis
+                const aiAnalysis = await aiService.analyzeCandidate({
+                    projectName: project.name,
+                    roleName: role.roleName,
+                    requiredSkills: role.requiredSkills,
+                    skills: employee.skills,
+                    currentWorkloadPercentage: employee.currentWorkloadPercentage,
+                    performanceRating: employee.performanceRating,
+                    pastSuccessRating: 0 // TODO: Add past success rating to employee model or calculate it
+                });
+
+                // 3. Hybrid Scoring
+                // Normalize deterministic score (assuming it's roughly 0-100 or higher, but let's cap/scale it if needed)
+                // The matchEmployeesToRole returns a score. Let's assume it's around 0-100 based on the weights.
+                const deterministicScore = Math.min(Math.max(match.score, 0), 100);
+                const aiScore = aiAnalysis.confidenceScore;
+
+                const finalScore = (deterministicScore * 0.7) + (aiScore * 0.3);
+
+                roleCandidates.push({
+                    employee: employee._id,
+                    score: Math.round(finalScore * 100) / 100, // Round to 2 decimals
+                    aiConfidence: aiScore,
+                    reasoning: aiAnalysis.reasoning,
+                    selected: false
+                });
+            }
 
             storedSuggestions.push({
                 role: role._id,
-                candidates: matchedCandidates.map((c) => ({
-                    employee: new Types.ObjectId(c.employeeId),
-                    score: c.score,
-                })),
+                candidates: roleCandidates
             });
         }
 
@@ -188,7 +227,8 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             )
         );
     } catch (error: any) {
-        throw new ApiError(error.statusCode, error.message);
+        console.error("Generate Suggestions Error:", error);
+        throw new ApiError(error.statusCode || 500, error.message);
     }
 });
 
@@ -341,5 +381,66 @@ const updateTeamStatus = asyncHandler(async (req: Request, res: Response) => {
     );
 });
 
+/**
+ * @description Analyze team risk using AI
+ * @route GET /api/v1/teams/:id/ai-risk-analysis
+ * @access Private
+ */
+const analyzeTeamRisk = asyncHandler(async (req: Request, res: Response) => {
+    try {
+        const { id: teamId } = req.params;
+        const managerId = (req as any).user?._id;
 
-export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus };
+        const team = await Team.findById(teamId).populate("members.employee");
+
+        if (!team) {
+            throw new ApiError(404, "Team not found");
+        }
+
+        if (team.manager.toString() !== managerId.toString()) {
+            throw new ApiError(403, "Not authorized");
+        }
+
+        if (team.members.length === 0) {
+            throw new ApiError(400, "Cannot analyze an empty team. Please select members first.");
+        }
+
+        const project = await Project.findById(team.project);
+        if (!project) {
+            throw new ApiError(404, "Project not found");
+        }
+
+        // Prepare data for AI
+        const analysisData = {
+            projectName: project.name,
+            duration: project.duration,
+            budget: project.budget,
+            members: team.members.map((m: any) => ({
+                name: m.employee.name,
+                role: m.role.toString(), // Ideally fetch role name but ID is fine for unique distinction
+                skills: m.employee.skills,
+                workload: m.employee.currentWorkloadPercentage,
+                experience: m.employee.totalExperienceYears,
+                performance: m.employee.performanceRating
+            }))
+        };
+
+        const aiResult = await aiService.analyzeTeamRisk(analysisData);
+
+        // Save analysis to team document
+        team.aiAnalysis = {
+            ...aiResult,
+            lastAnalyzedAt: new Date()
+        };
+        await team.save();
+
+        return res.status(200).json(
+            new ApiResponse(200, team.aiAnalysis, "Team risk analysis completed successfully")
+        );
+    } catch (error: any) {
+        throw new ApiError(error.statusCode || 500, error.message);
+    }
+});
+
+
+export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus, analyzeTeamRisk };

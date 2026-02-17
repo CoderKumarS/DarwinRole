@@ -18,6 +18,8 @@ export interface ITeamMember {
 export interface ISuggestionCandidate {
   employee: Types.ObjectId;
   score: number;
+  aiConfidence?: number;
+  reasoning?: string;
   selected?: boolean;
 }
 
@@ -25,6 +27,14 @@ export interface ISuggestionCandidate {
 export interface IRoleSuggestion {
   role: Types.ObjectId;
   candidates: ISuggestionCandidate[];
+}
+
+export interface IAITeamAnalysis {
+  riskLevel: "LOW" | "MEDIUM" | "HIGH";
+  issues: string[];
+  strengths: string[];
+  recommendation: string;
+  lastAnalyzedAt: Date;
 }
 
 // Team
@@ -37,6 +47,8 @@ export interface ITeam {
   members: ITeamMember[];
 
   suggestions: IRoleSuggestion[];
+
+  aiAnalysis?: IAITeamAnalysis;
 
   createdAt?: Date;
   updatedAt?: Date;
