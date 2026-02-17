@@ -71,12 +71,21 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
 const getDraftTeams = asyncHandler(async (req: Request, res: Response) => {
     try {
         const managerId = (req as any).user?._id;
-        const teams = await Team.find({ manager: managerId, status: "DRAFT" });
+        const { status } = req.query;
+
+        const query: any = { manager: managerId };
+
+        if (status) {
+            const statusList = (status as string).split(",");
+            query.status = { $in: statusList };
+        }
+        const teams = await Team.find(query);
+
         return res.status(200).json(
-            new ApiResponse(200, teams, "Draft teams fetched successfully")
+            new ApiResponse(200, teams, "Teams fetched successfully")
         );
     } catch (error: any) {
-        throw new ApiError(error.statusCode, error.message);
+        throw new ApiError(error.statusCode || 500, error.message);
     }
 });
 
