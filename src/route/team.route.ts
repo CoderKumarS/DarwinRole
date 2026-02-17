@@ -43,4 +43,8 @@ router.route("/:id/ai-risk-analysis")
 router.route("/:id/send-invitations")
     .post(sendInvitationsController); // Send invitations
 
+import { triggerFallback } from "#controller/fallback.controller.js";
+router.route("/:id/fallback")
+    .post(triggerFallback); // Trigger fallback logic
+
 export default router;

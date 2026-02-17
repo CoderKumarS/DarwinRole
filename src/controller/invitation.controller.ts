@@ -132,7 +132,56 @@ export const respondToInvitation = asyncHandler(async (req: Request, res: Respon
         }
     } else if (status === "REJECTED") {
         // Immediate fail on rejection as per requirement
-        await Team.findByIdAndUpdate(invitation.team, { status: "FAILED" });
+        const team = await Team.findById(invitation.team);
+        if (team) {
+            team.status = "FAILED";
+            await team.save();
+
+            // FALLBACK LOGIC: Find next best candidate
+            // 1. Get the role of the rejected employee
+            const roleId = invitation.role;
+
+            // 2. Find suggestions for this role
+            const roleSuggestion = team.suggestions.find(s => s.role.toString() === roleId.toString());
+
+            if (roleSuggestion) {
+                // 3. Filter out already invited candidates (including the one who just rejected)
+                // We need to fetch all invitations for this team and role to know who was already invited
+                const previousInvites = await Invitation.find({
+                    team: team._id,
+                    role: roleId
+                }).select('employee');
+
+                const invitedEmployeeIds = previousInvites.map(i => i.employee.toString());
+
+                // 4. Find highest scoring candidate NOT in invited list
+                const nextBestCandidate = roleSuggestion.candidates
+                    .sort((a, b) => b.score - a.score) // Descending score
+                    .find(c => !invitedEmployeeIds.includes(c.employee.toString()));
+
+                if (nextBestCandidate) {
+                    // 5. Create Notification for Manager
+                    const { Notification } = await import("#model/notification.model.js");
+                    const { default: Employee } = await import("#model/employee.model.js");
+                    const candidateInfo = await Employee.findById(nextBestCandidate.employee).select('name');
+                    const rejectorInfo = await Employee.findById(invitation.employee).select('name');
+
+                    await Notification.create({
+                        user: team.manager,
+                        type: "FALLBACK_SUGGESTION",
+                        message: `Invitation rejected by ${rejectorInfo?.name || 'Candidate'}. Recommended fallback: ${candidateInfo?.name || 'New Candidate'} (Score: ${nextBestCandidate.score}).`,
+                        referenceId: team._id,
+                        metadata: {
+                            teamId: team._id,
+                            roleId: roleId,
+                            rejectedInvitationId: invitation._id,
+                            suggestedCandidateId: nextBestCandidate.employee,
+                            score: nextBestCandidate.score
+                        }
+                    });
+                }
+            }
+        }
     }
 
     return res.status(200).json(

@@ -11,6 +11,7 @@ import projectRoute from '#route/project.route.js';
 import teamRoute from '#route/team.route.js';
 import roleRoute from '#route/role.route.js';
 import invitationRoute from '#route/invitation.route.js';
+import notificationRoute from '#route/notification.route.js';
 import { LIMIT } from '#utils/constants.js';
 
 const app: Application = express();
@@ -44,5 +45,6 @@ app.use('/api/v1/projects', projectRoute);
 app.use('/api/v1/teams', teamRoute);
 app.use('/api/v1/roles', roleRoute);
 app.use('/api/v1/invitations', invitationRoute);
+app.use('/api/v1/notifications', notificationRoute);
 
 export default app;

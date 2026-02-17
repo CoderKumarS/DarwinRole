@@ -10,7 +10,7 @@ const notificationSchema = new Schema<INotification>(
         },
         type: {
             type: String,
-            enum: ["INVITATION", "TEAM_UPDATE", "ROLE_SUGGESTION", "PROJECT_UPDATE"],
+            enum: ["INVITATION", "TEAM_UPDATE", "ROLE_SUGGESTION", "PROJECT_UPDATE", "FALLBACK_SUGGESTION"],
             required: true,
         },
         message: {
@@ -19,6 +19,10 @@ const notificationSchema = new Schema<INotification>(
         },
         referenceId: {
             type: Schema.Types.ObjectId,
+        },
+        metadata: {
+            type: Map,
+            of: Schema.Types.Mixed,
         },
         isRead: {
             type: Boolean,
