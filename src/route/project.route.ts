@@ -6,6 +6,7 @@ import {
     updateProject,
     deleteProject
 } from "#controller/project.controller.js";
+import { aiGenerateRoles } from "#controller/ai.controller.js";
 import { verifyJWT } from "#middleware/auth.middleware.js";
 
 const router = Router();
@@ -23,4 +24,7 @@ router.route("/:id")
     .patch(updateProject) // Update project
     .delete(deleteProject); // Delete project
 
+// AI Routes Manager
+router.route("/:id/ai-generate-roles")
+    .post(aiGenerateRoles)
 export default router;

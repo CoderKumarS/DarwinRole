@@ -1,11 +1,7 @@
+import './config/env.js';
 import app from '#app'
 import DBConnection from "#config/db.js"
-import { PORT} from '#utils/constants.js'
-import dotenv from 'dotenv'
-
-dotenv.config({
-    path:"./.env"
-});
+import { PORT } from '#utils/constants.js'
 
 const port = PORT || 3000;
 
@@ -14,11 +10,11 @@ DBConnection()
         const server = app.listen(port, () => {
             console.log(`[${new Date().toLocaleString()}] Server running on port ${port}`);
         });
-        server.on("error", (error : Error)=>{
+        server.on("error", (error: Error) => {
             console.error("Error: ", error)
         })
     })
-    .catch((err : Error) => {
+    .catch((err: Error) => {
         console.error('Failed to connect to database:', err);
         process.exit(1);
     });
