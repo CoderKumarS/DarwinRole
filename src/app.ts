@@ -13,12 +13,12 @@ import roleRoute from '#route/role.route.js';
 import invitationRoute from '#route/invitation.route.js';
 import notificationRoute from '#route/notification.route.js';
 import { LIMIT } from '#utils/constants.js';
+import { errorHandler } from '#middleware/error.middleware.js';
 
 const app: Application = express();
 
 // 1. Middleware
 app.use(logs);
-
 app.use(cors({
     origin: process.env.CORS_ORIGIN,
     credentials: true
@@ -46,5 +46,8 @@ app.use('/api/v1/teams', teamRoute);
 app.use('/api/v1/roles', roleRoute);
 app.use('/api/v1/invitations', invitationRoute);
 app.use('/api/v1/notifications', notificationRoute);
+
+// Error handling middleware
+app.use(errorHandler);
 
 export default app;

@@ -176,8 +176,7 @@ const logoutEmployee = asyncHandler(async (req: Request, res: Response) => {
 const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
     try {
         // get refresh token from cookie or header
-        const incommingRefreshToken = req.cookies.refreshToken || req.body.refreshToken;
-
+        const incommingRefreshToken = req.cookies.refreshToken;
         // check if refresh token is present
         if (!incommingRefreshToken) {
             throw new ApiError(401, "Unauthorized request");
