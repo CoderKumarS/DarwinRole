@@ -6,6 +6,6 @@ export const LIMIT = "16kb"     // limit for data transfer rate
 // set refresh token in cookie
 export const cookieOptions: CookieOptions = {
     httpOnly: true,
-    secure: true,
-    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
 };
