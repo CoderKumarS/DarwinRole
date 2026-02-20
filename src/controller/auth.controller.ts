@@ -86,11 +86,20 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     if (!createdEmployee) {
         throw new ApiError(500, "User not created");
     }
+    // generate access token and refresh token
+    const { accessToken, refreshToken } = await generateTokens(createdEmployee._id as any);
+
     // return response
     return res
         .status(201)
+        .cookie("accessToken", accessToken, cookieOptions)
+        .cookie("refreshToken", refreshToken, cookieOptions)
         .json(
-            new ApiResponse(201, user, "Employee registered successfully")
+            new ApiResponse(201, {
+                user,
+                // accessToken,
+                // refreshToken
+            }, "Employee registered successfully")
         );
 });
 
@@ -138,8 +147,8 @@ const loginEmployee = asyncHandler(async (req: Request, res: Response) => {
         .json(
             new ApiResponse(200, {
                 user: loggedEmployee,
-                accessToken,
-                refreshToken
+                // accessToken,
+                // refreshToken
             }, "Employee logged in successfully")
         );
 });
@@ -179,7 +188,7 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
         const incommingRefreshToken = req.cookies.refreshToken;
         // check if refresh token is present
         if (!incommingRefreshToken) {
-            throw new ApiError(401, "Unauthorized request");
+            throw new ApiError(401, "Unauthorized request: No refresh token in cookies");
         }
 
         // verify refresh token
@@ -211,8 +220,8 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
             .json(
                 new ApiResponse(200, {
                     user: employee,
-                    accessToken,
-                    refreshToken: newRefreshToken
+                    // accessToken,
+                    // refreshToken: newRefreshToken
                 }, "Access token refreshed successfully")
             );
     } catch (error: any) {
@@ -220,4 +229,46 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
     }
 });
 
-export { loginEmployee, registerEmployee, logoutEmployee, refreshAccessToken };
+/**
+ * @desc    Update employee profile
+ * @route   PATCH /api/auth/profile
+ * @access  Private
+ */
+const updateProfile = asyncHandler(async (req: Request, res: Response) => {
+    const employeeId = (req as any).user._id;
+    const updates = req.body;
+
+    // Fields that are allowed to be updated directly
+    // name, designation, department, skills, totalExperienceYears, pastProjects, availabilityStatus, currentWorkloadPercentage, performanceRating (maybe not performanceRating?)
+    // User said: "add data as per employee schema but cannot edit email"
+    // So I will blacklist restricted fields instead of whitelisting, to catch more.
+
+    const restrictedFields = [
+        "email",
+        "password",
+        "role",
+        "refreshToken",
+        "_id",
+        "createdAt",
+        "updatedAt",
+        "__v"
+    ];
+
+    restrictedFields.forEach((field) => delete updates[field]);
+
+    const employee = await employeeModel.findByIdAndUpdate(
+        employeeId,
+        { $set: updates },
+        { new: true, runValidators: true }
+    ).select("-password -refreshToken");
+
+    if (!employee) {
+        throw new ApiError(404, "Employee not found");
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200, employee, "Profile updated successfully")
+    );
+});
+
+export { loginEmployee, registerEmployee, logoutEmployee, refreshAccessToken, updateProfile };
