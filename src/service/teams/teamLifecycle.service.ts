@@ -1,8 +1,11 @@
 import { ApiError } from "#utils/apiError.js";
 
 const allowedTransitions: Record<string, string[]> = {
-    DRAFT: ["FINALIZED"],
-    FINALIZED: ["ACTIVE"],
+    DRAFT: ["INVITATIONS_SENT"],
+    INVITATIONS_SENT: ["WAITING"],
+    WAITING: ["CONFIRMED", "FAILED"],
+    CONFIRMED: ["ACTIVE"],
+    FAILED: ["DRAFT"],       // allow retry from failed
     ACTIVE: ["COMPLETED"],
     COMPLETED: []
 };

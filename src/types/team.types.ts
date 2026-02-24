@@ -5,13 +5,22 @@ export type TeamStatus =
   | "INVITATIONS_SENT"
   | "WAITING"
   | "CONFIRMED"
-  | "FAILED";
+  | "FAILED"
+  | "ACTIVE"
+  | "COMPLETED";
 
 // Team Member (Actual Selected)
 export interface ITeamMember {
   employee: Types.ObjectId;
   role: Types.ObjectId;
   allocationPercentage: number;
+}
+
+// Open Role (Earmarked, no employee yet)
+export interface IOpenRole {
+  role: Types.ObjectId;
+  count: number;
+  addedAt: Date;
 }
 
 // Suggestion Candidate (AI Output)
@@ -45,6 +54,8 @@ export interface ITeam {
   status: TeamStatus;
 
   members: ITeamMember[];
+
+  openRoles: IOpenRole[];
 
   suggestions: IRoleSuggestion[];
 

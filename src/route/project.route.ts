@@ -4,7 +4,8 @@ import {
     getProjects,
     getProjectById,
     updateProject,
-    deleteProject
+    deleteProject,
+    updateProjectStatus
 } from "#controller/project.controller.js";
 import { aiGenerateRoles } from "#controller/ai.controller.js";
 import { verifyJWT } from "#middleware/auth.middleware.js";
@@ -26,5 +27,10 @@ router.route("/:id")
 
 // AI Routes Manager
 router.route("/:id/ai-generate-roles")
-    .post(aiGenerateRoles)
+    .post(aiGenerateRoles);
+
+// Status Route
+router.route("/:id/status")
+    .patch(updateProjectStatus); // Update project status
+
 export default router;

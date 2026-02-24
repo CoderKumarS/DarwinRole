@@ -7,6 +7,7 @@ import {
 } from "#controller/role.controller.js";
 import { verifyJWT } from "#middleware/auth.middleware.js";
 import { aiGenerateRoles } from "#controller/ai.controller.js";
+import { aiRateLimiter } from "#middleware/aiRateLimiter.js";
 
 const router = Router();
 
@@ -22,6 +23,6 @@ router.route("/:id")
   .delete(deleteRole) // Delete role
 
 router.route("/:id/ai-generate")
-  .post(aiGenerateRoles); // Generate roles via AI
+  .post(aiRateLimiter, aiGenerateRoles); // Generate roles via AI (rate limited)
 
 export default router;

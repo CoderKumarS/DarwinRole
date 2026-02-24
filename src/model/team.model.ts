@@ -62,6 +62,15 @@ const teamMemberSchema = new Schema(
     { _id: false }
 );
 
+const openRoleSchema = new Schema(
+    {
+        role: { type: Schema.Types.ObjectId, ref: "Role", required: true },
+        count: { type: Number, default: 1, min: 1, max: 20 },
+        addedAt: { type: Date, default: Date.now }
+    },
+    { _id: false }
+);
+
 const teamSchema = new Schema<ITeam>(
     {
         name: { type: String, required: true },
@@ -81,6 +90,7 @@ const teamSchema = new Schema<ITeam>(
             default: "DRAFT",
         },
         members: [teamMemberSchema],
+        openRoles: { type: [openRoleSchema], default: [] },
         suggestions: [roleSuggestionSchema],
         aiAnalysis: {
             riskLevel: {

@@ -11,6 +11,7 @@ import { validateStatusTransition } from "#service/teams/teamLifecycle.service.j
 import { validateTeamBeforeFinalize } from "#service/teams/teamValidation.service.js";
 import { aiService } from "#service/ai/ai.service.js";
 import Employee from "#model/employee.model.js";
+import { aiUsageService } from "#service/ai/usage.service.js";
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -79,7 +80,10 @@ const getDraftTeams = asyncHandler(async (req: Request, res: Response) => {
             const statusList = (status as string).split(",");
             query.status = { $in: statusList };
         }
-        const teams = await Team.find(query);
+        const teams = await Team.find(query)
+            .populate('openRoles.role')
+            .populate('members.employee')
+            .populate('members.role');
 
         return res.status(200).json(
             new ApiResponse(200, teams, "Teams fetched successfully")
@@ -151,6 +155,7 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
     try {
         const { id: teamId } = req.params;
         const managerId = (req as any).user?._id;
+        const { roleId } = req.body; // optional — if provided, only generate for this role
 
         const team = await Team.findById(teamId);
         if (!team) {
@@ -161,14 +166,8 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             throw new ApiError(403, "Not authorized");
         }
 
-        if (team.status !== "DRAFT") {
-            throw new ApiError(400, "Suggestions can only be generated for DRAFT teams");
-        }
-
-        const roles = await Role.find({ project: team.project });
-
-        if (!roles.length) {
-            throw new ApiError(400, "No roles defined for this project");
+        if (!["DRAFT", "INVITATIONS_SENT"].includes(team.status)) {
+            throw new ApiError(400, "Suggestions can only be generated for DRAFT or INVITATIONS_SENT teams");
         }
 
         const project = await Project.findById(team.project);
@@ -176,9 +175,45 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             throw new ApiError(404, "Project not found");
         }
 
-        const storedSuggestions = [];
+        // If roleId provided, only process that role; else process all project roles
+        let roles;
+        if (roleId) {
+            const singleRole = await Role.findOne({ _id: roleId, project: team.project });
+            if (!singleRole) {
+                throw new ApiError(404, "Role not found or does not belong to this project");
+            }
+            roles = [singleRole];
+        } else {
+            roles = await Role.find({ project: team.project });
+            if (!roles.length) {
+                throw new ApiError(400, "No roles defined for this project");
+            }
+        }
+
+        const newSuggestions = [];
 
         for (const role of roles) {
+            // Check if role is already filled in this team
+            const membersInRole = team.members.filter(
+                (m) => m.role.toString() === role._id.toString()
+            ).length;
+            const openRoleEntry = team.openRoles.find(
+                (or) => or.role.toString() === role._id.toString()
+            );
+            const targetCount = openRoleEntry ? openRoleEntry.count : 0;
+
+            // If we are in INVITATIONS_SENT or it's a specific role request, check if it's actually open
+            if (team.status !== "DRAFT" || roleId) {
+                if (membersInRole >= targetCount && targetCount > 0) {
+                    // Role is filled, skip suggesting more
+                    continue;
+                }
+                // If it's not even in openRoles, skip unless it's a DRAFT where we might be exploring
+                if (!openRoleEntry && team.status !== "DRAFT") {
+                    continue;
+                }
+            }
+
             // 1. Deterministic Scoring
             const matches = await matchEmployeesToRole(
                 role._id.toString(),
@@ -199,40 +234,63 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
                     skills: employee.skills,
                     currentWorkloadPercentage: employee.currentWorkloadPercentage,
                     performanceRating: employee.performanceRating,
-                    pastSuccessRating: 0 // TODO: Add past success rating to employee model or calculate it
+                    pastSuccessRating: 0
                 });
 
                 // 3. Hybrid Scoring
-                // Normalize deterministic score (assuming it's roughly 0-100 or higher, but let's cap/scale it if needed)
-                // The matchEmployeesToRole returns a score. Let's assume it's around 0-100 based on the weights.
                 const deterministicScore = Math.min(Math.max(match.score, 0), 100);
                 const aiScore = aiAnalysis.confidenceScore;
-
                 const finalScore = (deterministicScore * 0.7) + (aiScore * 0.3);
 
                 roleCandidates.push({
                     employee: employee._id,
-                    score: Math.round(finalScore * 100) / 100, // Round to 2 decimals
+                    score: Math.round(finalScore * 100) / 100,
                     aiConfidence: aiScore,
                     reasoning: aiAnalysis.reasoning,
                     selected: false
                 });
             }
 
-            storedSuggestions.push({
+            newSuggestions.push({
                 role: role._id,
                 candidates: roleCandidates
             });
         }
 
-        team.suggestions = storedSuggestions;
+        if (roleId) {
+            // Merge: replace existing suggestion for this role, keep others intact
+            const roleIdStr = String(roleId);
+            const filtered = team.suggestions.filter(
+                (s) => s.role.toString() !== roleIdStr
+            );
+            team.suggestions = [...filtered, ...newSuggestions] as typeof team.suggestions;
+        } else {
+            team.suggestions = newSuggestions as typeof team.suggestions;
+        }
+
         await team.save();
+
+        // Track AI usage for candidate matching (fire-and-forget)
+        aiUsageService.trackUsage({
+            projectId: String(team.project),
+            tenantId: String(managerId),
+            serviceProvider: 'gemini',
+            feature: 'candidate_matching',
+            tokensInput: 0,
+            tokensOutput: 0,
+            model: 'gemini-flash-latest',
+            status: 'success'
+        });
+
+        const populated = await team.populate('suggestions.role');
 
         return res.status(200).json(
             new ApiResponse(
                 200,
-                team,
-                "Role suggestions generated successfully"
+                populated,
+                roleId
+                    ? `Suggestions generated for role ${roleId}`
+                    : "Role suggestions generated successfully"
             )
         );
     } catch (error: any) {
@@ -443,6 +501,18 @@ const analyzeTeamRisk = asyncHandler(async (req: Request, res: Response) => {
         };
         await team.save();
 
+        // Track AI usage for risk analysis (fire-and-forget)
+        aiUsageService.trackUsage({
+            projectId: String(team.project),
+            tenantId: String(managerId),
+            serviceProvider: 'gemini',
+            feature: 'risk_analysis',
+            tokensInput: 0,
+            tokensOutput: 0,
+            model: 'gemini-flash-latest',
+            status: 'success'
+        });
+
         return res.status(200).json(
             new ApiResponse(200, team.aiAnalysis, "Team risk analysis completed successfully")
         );
@@ -452,4 +522,106 @@ const analyzeTeamRisk = asyncHandler(async (req: Request, res: Response) => {
 });
 
 
-export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus, analyzeTeamRisk };
+/**
+ * @description Add a role to team's open positions
+ * @route POST /api/v1/teams/:id/open-roles
+ * @access Private
+ */
+const addOpenRole = asyncHandler(async (req: Request, res: Response) => {
+    const { id: teamId } = req.params;
+    const managerId = (req as any).user?._id;
+    const { roleId, count = 1 } = req.body;
+
+    if (!roleId) {
+        throw new ApiError(400, "roleId is required");
+    }
+
+    const parsedCount = Number(count);
+    if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 20) {
+        throw new ApiError(400, "count must be an integer between 1 and 20");
+    }
+
+    const team = await Team.findById(teamId);
+    if (!team) throw new ApiError(404, "Team not found");
+
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized");
+    }
+
+    if (!['DRAFT', 'INVITATIONS_SENT'].includes(team.status)) {
+        throw new ApiError(400, "Cannot modify open roles after team is ACTIVE or COMPLETED");
+    }
+
+    // Verify the role belongs to the same project
+    const role = await Role.findById(roleId);
+    if (!role) throw new ApiError(404, "Role not found");
+
+    if (role.project.toString() !== team.project.toString()) {
+        throw new ApiError(400, "Role does not belong to this team's project");
+    }
+
+    // Duplicate check: increment count if already present
+    const existing = team.openRoles.find(
+        (or) => or.role.toString() === roleId
+    );
+
+    if (existing) {
+        const newCount = existing.count + parsedCount;
+        if (newCount > 20) throw new ApiError(400, "Total count cannot exceed 20 for a single role");
+        existing.count = newCount;
+    } else {
+        team.openRoles.push({
+            role: new Types.ObjectId(roleId),
+            count: parsedCount,
+            addedAt: new Date()
+        });
+    }
+
+    await team.save();
+
+    const populated = await team.populate('openRoles.role');
+
+    return res.status(200).json(
+        new ApiResponse(200, populated, "Role added to open positions successfully")
+    );
+});
+
+/**
+ * @description Remove a role from team's open positions
+ * @route DELETE /api/v1/teams/:id/open-roles/:roleId
+ * @access Private
+ */
+const removeOpenRole = asyncHandler(async (req: Request, res: Response) => {
+    const { id: teamId, roleId } = req.params;
+    const managerId = (req as any).user?._id;
+
+    const team = await Team.findById(teamId);
+    if (!team) throw new ApiError(404, "Team not found");
+
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized");
+    }
+
+    if (!['DRAFT', 'INVITATIONS_SENT'].includes(team.status)) {
+        throw new ApiError(400, "Cannot modify open roles after team is ACTIVE or COMPLETED");
+    }
+
+    const before = team.openRoles.length;
+    team.openRoles = team.openRoles.filter(
+        (or) => or.role.toString() !== roleId
+    ) as typeof team.openRoles;
+
+    if (team.openRoles.length === before) {
+        throw new ApiError(404, "Role not found in open positions");
+    }
+
+    await team.save();
+
+    const populated = await team.populate('openRoles.role');
+
+    return res.status(200).json(
+        new ApiResponse(200, populated, "Role removed from open positions successfully")
+    );
+});
+
+export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus, analyzeTeamRisk, addOpenRole, removeOpenRole };

@@ -188,3 +188,79 @@ export const respondToInvitation = asyncHandler(async (req: Request, res: Respon
         new ApiResponse(200, invitation, `Invitation ${status.toLowerCase()} successfully`)
     );
 });
+
+/**
+ * @desc Send an individual invitation
+ * @route POST /api/v1/invitations/individual
+ * @access Manager
+ */
+export const sendIndividualInvitation = asyncHandler(async (req: Request, res: Response) => {
+    const { teamId, employeeId, roleId } = req.body;
+    const managerId = (req as any).user?._id;
+
+    if (!teamId || !employeeId || !roleId) {
+        throw new ApiError(400, "teamId, employeeId, and roleId are required");
+    }
+
+    const team = await Team.findById(teamId);
+    if (!team) throw new ApiError(404, "Team not found");
+
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized");
+    }
+
+    // Check if an invitation already exists for this role in this team
+    const existingActive = await Invitation.findOne({
+        team: teamId,
+        role: roleId,
+        status: "PENDING"
+    });
+
+    if (existingActive) {
+        throw new ApiError(400, "An invitation is already pending for this role. Cancel it before sending a new one.");
+    }
+
+    const invitation = await Invitation.create({
+        team: teamId,
+        employee: employeeId,
+        role: roleId,
+        invitedBy: managerId,
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000)
+    });
+
+    // Update team status if it was DRAFT
+    if (team.status === "DRAFT") {
+        team.status = "INVITATIONS_SENT";
+        await team.save();
+    }
+
+    return res.status(201).json(
+        new ApiResponse(201, invitation, "Invitation sent successfully")
+    );
+});
+
+/**
+ * @desc Get invitations for a team
+ * @route GET /api/v1/invitations/team/:teamId
+ * @access Manager
+ */
+export const getInvitationsByTeam = asyncHandler(async (req: Request, res: Response) => {
+    const { teamId } = req.params;
+    const managerId = (req as any).user?._id;
+
+    const team = await Team.findById(teamId);
+    if (!team) throw new ApiError(404, "Team not found");
+
+    if (team.manager.toString() !== managerId.toString()) {
+        throw new ApiError(403, "Not authorized");
+    }
+
+    const invitations = await Invitation.find({ team: teamId as any })
+        .populate("employee", "name email avatar")
+        .populate("role", "roleName");
+
+    return res.status(200).json(
+        new ApiResponse(200, invitations, "Invitations fetched successfully")
+    );
+});

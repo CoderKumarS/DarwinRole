@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import Project from "#model/project.model.js";
+import Team from "#model/team.model.js";
 import { asyncHandler } from "#utils/asyncHandler.js";
 import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
@@ -197,3 +198,61 @@ export const deleteProject = asyncHandler(
         }
     }
 );
+
+/**
+ * @desc Update project status
+ * @route PATCH /api/projects/:id/status
+ * @access Manager
+ */
+export const updateProjectStatus = asyncHandler(
+    async (req: Request, res: Response) => {
+        const { id: projectId } = req.params;
+        const { status } = req.body;
+
+        if (!projectId || !mongoose.Types.ObjectId.isValid(String(projectId))) {
+            throw new ApiError(400, "Invalid project ID");
+        }
+
+        const validStatuses = ["DRAFT", "TEAM_FORMING", "ACTIVE", "COMPLETED"];
+        if (!status || !validStatuses.includes(status)) {
+            throw new ApiError(
+                400,
+                `Invalid status. Must be one of: ${validStatuses.join(", ")}`
+            );
+        }
+
+        const managerId = (req as any).user?._id;
+
+        const project = await Project.findOne({ _id: projectId, manager: managerId });
+        if (!project) throw new ApiError(404, "Project not found");
+
+        if (project.status === status) {
+            throw new ApiError(400, `Project is already in ${status} status`);
+        }
+
+        // Guard: completing a project requires its team to be COMPLETED
+        if (status === "COMPLETED") {
+            const team = await Team.findOne({ project: projectId });
+            if (!team) {
+                throw new ApiError(
+                    400,
+                    "No team found for this project. A team must exist and be COMPLETED before completing the project"
+                );
+            }
+            if (team.status !== "COMPLETED") {
+                throw new ApiError(
+                    400,
+                    `Team must be COMPLETED before project can be marked COMPLETED. Current team status: ${team.status}`
+                );
+            }
+        }
+
+        project.status = status;
+        await project.save();
+
+        return res
+            .status(200)
+            .json(new ApiResponse(200, project, "Project status updated successfully"));
+    }
+);
+

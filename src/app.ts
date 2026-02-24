@@ -12,6 +12,7 @@ import teamRoute from '#route/team.route.js';
 import roleRoute from '#route/role.route.js';
 import invitationRoute from '#route/invitation.route.js';
 import notificationRoute from '#route/notification.route.js';
+import usageRoute from '#route/usage.route.js';
 import { LIMIT } from '#utils/constants.js';
 import { errorHandler } from '#middleware/error.middleware.js';
 
@@ -46,6 +47,7 @@ app.use('/api/v1/teams', teamRoute);
 app.use('/api/v1/roles', roleRoute);
 app.use('/api/v1/invitations', invitationRoute);
 app.use('/api/v1/notifications', notificationRoute);
+app.use('/api/v1/usage', usageRoute);
 
 // Error handling middleware
 app.use(errorHandler);
