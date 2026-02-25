@@ -5,7 +5,8 @@ import {
     getProjectById,
     updateProject,
     deleteProject,
-    updateProjectStatus
+    updateProjectStatus,
+    getProjectStats
 } from "#controller/project.controller.js";
 import { aiGenerateRoles } from "#controller/ai.controller.js";
 import { verifyJWT } from "#middleware/auth.middleware.js";
@@ -19,6 +20,9 @@ router.use(verifyJWT);
 router.route("/")
     .post(createProject) // Create new project
     .get(getProjects); // Get all projects of logged-in manager
+
+router.route("/stats")
+    .get(getProjectStats); // Get project statistics with aggregation
 
 router.route("/:id")
     .get(getProjectById) // Get single project by ID

@@ -9,7 +9,9 @@ import {
     updateTeamStatus,
     analyzeTeamRisk,
     addOpenRole,
-    removeOpenRole
+    removeOpenRole,
+    getTeamStats,
+    getTeamById
 } from "#controller/team.controller.js";
 
 import { sendInvitations as sendInvitationsController } from "#controller/invitation.controller.js";
@@ -27,7 +29,11 @@ router.route("/")
     .post(createDraftTeam) // Create new draft team
     .get(getDraftTeams); // Get all draft teams
 
+router.route("/stats")
+    .get(getTeamStats); // Get team statistics with aggregation
+
 router.route("/:id")
+    .get(getTeamById) // Get team by ID
     .patch(updateDraftTeam) // Update draft team
     .delete(deleteDraftTeam); // Delete draft team
 

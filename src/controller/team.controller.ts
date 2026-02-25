@@ -12,6 +12,7 @@ import { validateTeamBeforeFinalize } from "#service/teams/teamValidation.servic
 import { aiService } from "#service/ai/ai.service.js";
 import Employee from "#model/employee.model.js";
 import { aiUsageService } from "#service/ai/usage.service.js";
+import * as teamRepository from "#repository/team.repository.js";
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -624,4 +625,58 @@ const removeOpenRole = asyncHandler(async (req: Request, res: Response) => {
     );
 });
 
-export { createDraftTeam, getDraftTeams, updateDraftTeam, deleteDraftTeam, generateRoleSuggestions, selectCandidate, updateTeamStatus, analyzeTeamRisk, addOpenRole, removeOpenRole };
+/**
+ * @description Get team statistics with aggregation
+ * @route GET /api/v1/teams/stats
+ * @access Private
+ */
+const getTeamStats = asyncHandler(async (req: Request, res: Response) => {
+    try {
+        const managerId = (req as any).user?._id;
+        const stats = await teamRepository.getTeamListWithStats(managerId);
+
+        return res.status(200).json(
+            new ApiResponse(200, stats, "Team statistics fetched successfully")
+        );
+    } catch (error: any) {
+        throw new ApiError(error.statusCode || 500, error.message);
+    }
+});
+
+/**
+ * @description Get team by ID with detailed stats
+ * @route GET /api/v1/teams/:id
+ * @access Private
+ */
+const getTeamById = asyncHandler(async (req: Request, res: Response) => {
+    try {
+        const { id } = req.params;
+        const teamIdStr = id as string;
+        const team = await teamRepository.getTeamDetailedById(teamIdStr);
+
+        if (!team) {
+            throw new ApiError(404, "Team not found");
+        }
+
+        return res.status(200).json(
+            new ApiResponse(200, team, "Team details fetched successfully")
+        );
+    } catch (error: any) {
+        throw new ApiError(error.statusCode || 500, error.message);
+    }
+});
+
+export {
+    createDraftTeam,
+    getDraftTeams,
+    updateDraftTeam,
+    deleteDraftTeam,
+    getTeamById,
+    generateRoleSuggestions,
+    selectCandidate,
+    updateTeamStatus,
+    analyzeTeamRisk,
+    addOpenRole,
+    removeOpenRole,
+    getTeamStats
+};

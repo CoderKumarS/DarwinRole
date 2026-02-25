@@ -6,6 +6,7 @@ import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import mongoose from "mongoose";
 import { validateCreateProject } from "#utils/validate.js";
+import * as projectRepository from "#repository/project.repository.js";
 
 /**
  * @desc Create new project
@@ -256,3 +257,24 @@ export const updateProjectStatus = asyncHandler(
     }
 );
 
+/**
+ * @desc Get project statistics with aggregation
+ * @route GET /api/projects/stats
+ * @access Manager
+ */
+export const getProjectStats = asyncHandler(
+    async (req: Request, res: Response) => {
+        try {
+            const managerId = (req as any).user?._id;
+            const stats = await projectRepository.getProjectListWithStats(managerId);
+
+            return res
+                .status(200)
+                .json(
+                    new ApiResponse(200, stats, "Project statistics fetched successfully")
+                );
+        } catch (error: any) {
+            throw new ApiError(error.statusCode || 500, error.message);
+        }
+    }
+);

@@ -19,7 +19,8 @@
     "#utils/*": "./dist/utils/*",
     "#route/*": "./dist/route/*",
     "#controller/*": "./dist/controller/*",
-    "#types/*": "./dist/types/*"
+    "#types/*": "./dist/types/*",
+    "#repository/*": "./dist/repository/*"
   },
   "author": "",
   "license": "ISC",

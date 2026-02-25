@@ -135,6 +135,13 @@ export const respondToInvitation = asyncHandler(async (req: Request, res: Respon
         const team = await Team.findById(invitation.team);
         if (team) {
             team.status = "FAILED";
+
+            // REMOVE MEMBER from team.members on rejection
+            const memberIndex = team.members.findIndex(m => m.employee.toString() === invitation.employee.toString());
+            if (memberIndex !== -1) {
+                team.members.splice(memberIndex, 1);
+            }
+
             await team.save();
 
             // FALLBACK LOGIC: Find next best candidate
