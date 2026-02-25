@@ -53,6 +53,12 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(400, "Required fields cannot be empty strings");
     }
 
+    // Strict role validation
+    const validRoles = ["Employee", "Manager"];
+    if (!validRoles.includes(role)) {
+        throw new ApiError(400, `Invalid role. Must be one of: ${validRoles.join(", ")}`);
+    }
+
     // check if user already exists
     const existedEmployee = await employeeModel.findOne({
         $or: [{ email }, { name }]

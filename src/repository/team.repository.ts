@@ -1,12 +1,18 @@
 import Team from "#model/team.model.js";
 import { Types } from "mongoose";
 
-export const getTeamListWithStats = async (managerId: string) => {
+export const getTeamListWithStats = async (userId: string, userRole: string) => {
+    const matchQuery: any = {};
+
+    if (userRole === "Manager") {
+        matchQuery.manager = new Types.ObjectId(userId);
+    } else if (userRole === "Employee") {
+        matchQuery["members.employee"] = new Types.ObjectId(userId);
+    }
+
     return await Team.aggregate([
         {
-            $match: {
-                manager: new Types.ObjectId(managerId)
-            }
+            $match: matchQuery
         },
         {
             $lookup: {
@@ -74,142 +80,42 @@ export const getTeamListWithStats = async (managerId: string) => {
     ]);
 };
 
-export const getTeamDetailedById = async (teamId: string) => {
-    const results = await Team.aggregate([
-        {
-            $match: {
-                _id: new Types.ObjectId(teamId)
-            }
-        },
-        {
-            $lookup: {
-                from: "projects",
-                localField: "project",
-                foreignField: "_id",
-                as: "project"
-            }
-        },
-        { $unwind: "$project" },
-        {
-            $lookup: {
-                from: "employees",
-                localField: "manager",
-                foreignField: "_id",
-                as: "manager"
-            }
-        },
-        { $unwind: "$manager" },
-        {
-            $lookup: {
-                from: "invitations",
-                localField: "_id",
-                foreignField: "team",
-                as: "invitations"
-            }
-        },
-        {
-            $addFields: {
-                members: {
-                    $map: {
-                        input: "$members",
-                        as: "member",
-                        in: {
-                            $mergeObjects: [
-                                "$$member",
-                                {
-                                    invitation: {
-                                        $arrayElemAt: [
-                                            {
-                                                $filter: {
-                                                    input: "$invitations",
-                                                    as: "inv",
-                                                    cond: {
-                                                        $and: [
-                                                            { $eq: ["$$inv.employee", "$$member.employee"] },
-                                                            { $eq: ["$$inv.role", "$$member.role"] }
-                                                        ]
-                                                    }
-                                                }
-                                            },
-                                            0
-                                        ]
-                                    }
-                                }
-                            ]
-                        }
-                    }
-                }
-            }
-        },
-        {
-            $unwind: {
-                path: "$members",
-                preserveNullAndEmptyArrays: true
-            }
-        },
-        {
-            $lookup: {
-                from: "employees",
-                localField: "members.employee",
-                foreignField: "_id",
-                as: "members.employee"
-            }
-        },
-        { $unwind: { path: "$members.employee", preserveNullAndEmptyArrays: true } },
-        {
-            $lookup: {
-                from: "roles",
-                localField: "members.role",
-                foreignField: "_id",
-                as: "members.role"
-            }
-        },
-        { $unwind: { path: "$members.role", preserveNullAndEmptyArrays: true } },
-        {
-            $lookup: {
-                from: "roles",
-                localField: "project._id",
-                foreignField: "project",
-                as: "projectRoles"
-            }
-        },
-        {
-            $group: {
-                _id: "$_id",
-                name: { $first: "$name" },
-                project: { $first: "$project" },
-                manager: { $first: "$manager" },
-                status: { $first: "$status" },
-                openRoles: { $first: "$openRoles" },
-                suggestions: { $first: "$suggestions" },
-                aiAnalysis: { $first: "$aiAnalysis" },
-                createdAt: { $first: "$createdAt" },
-                updatedAt: { $first: "$updatedAt" },
-                invitations: { $first: "$invitations" },
-                projectRoles: { $first: "$projectRoles" },
-                members: { $push: "$members" }
-            }
-        },
-        {
-            $addFields: {
-                members: {
-                    $filter: {
-                        input: "$members",
-                        as: "m",
-                        cond: { $ne: ["$$m", {}] }
-                    }
-                }
-            }
-        }
-    ]);
+export const getTeamDetailedById = async (id: string) => {
+    // We use findById and deep populate for reliability and to avoid duplication bugs in complex aggregations
+    const team = await Team.findById(id)
+        .populate('project')
+        .populate('manager')
+        .populate('suggestions.role')
+        .populate('suggestions.candidates.employee')
+        .populate('members.employee')
+        .populate('members.role')
+        .populate('openRoles.role')
+        .lean();
 
-    if (results.length === 0) return null;
-    const team = results[0];
+    if (!team) return null;
 
-    // Populate suggestions properly (since $lookup in nested arrays is harder, we'll do it via populate-like manual step if needed or just use more stages)
-    // For now, let's keep it simple or add more stages if suggestions are critical.
-    // The user specifically asked for "dropdown to show all recommended employee details".
+    // Fetch invitations separately for this team
+    const invitations = await (Team.db.model('Invitation') as any).find({ team: id }).lean();
 
-    // Let's use more lookups for suggestions
-    return team;
+    // Attach invitations to members
+    const membersWithInvites = team.members.map((member: any) => {
+        const inv = invitations.find((i: any) =>
+            String(i.employee) === String(member.employee?._id || member.employee) &&
+            String(i.role) === String(member.role?._id || member.role)
+        );
+        return {
+            ...member,
+            invitation: inv || null
+        };
+    });
+
+    // Fetch all roles for the project to ensure we have the full "projectRoles" list
+    const projectRoles = await (Team.db.model('Role') as any).find({ project: (team.project as any)?._id || team.project }).lean();
+
+    return {
+        ...team,
+        members: membersWithInvites,
+        invitations,
+        projectRoles
+    };
 };

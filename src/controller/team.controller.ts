@@ -13,6 +13,7 @@ import { aiService } from "#service/ai/ai.service.js";
 import Employee from "#model/employee.model.js";
 import { aiUsageService } from "#service/ai/usage.service.js";
 import * as teamRepository from "#repository/team.repository.js";
+import { syncProjectStatus } from "#service/lifecycle.service.js";
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -24,7 +25,7 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
         // Get manager from auth middleware
         const managerId = (req as any).user?._id;
         // Get team name and project id from request body
-        const { name, projectId } = req.body;
+        const { name, projectId, teamType, matchingSettings } = req.body;
 
         // Validate request body
         if (!name || !projectId) {
@@ -42,19 +43,32 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
             throw new ApiError(403, "You are not authorized for this project");
         }
 
-        // Check if team already exists for this project
+        // Check if a team already exists for this project
         const existingTeam = await Team.findOne({ project: projectId });
         if (existingTeam) {
-            throw new ApiError(400, "Team already exists for this project");
+            throw new ApiError(409, `A team already exists for this project: "${existingTeam.name}". Delete or edit the existing team instead.`);
         }
+
+        // Role suggestions will be handled by the generateSuggestions endpoint
 
         const team = await Team.create({
             name,
             project: projectId,
             manager: managerId,
             status: "DRAFT",
+            teamType: teamType || "TECHNICAL",
+            matchingSettings: matchingSettings || {
+                skillWeight: 50,
+                experienceWeight: 10,
+                performanceWeight: 10,
+                workloadWeight: 20,
+                availabilityWeight: 10
+            },
             members: [],
         });
+
+        // Update project status (e.g. DRAFT -> TEAM_FORMING)
+        await syncProjectStatus(projectId);
 
         // Return response
         return res.status(201).json(
@@ -72,14 +86,25 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
  */
 const getDraftTeams = asyncHandler(async (req: Request, res: Response) => {
     try {
-        const managerId = (req as any).user?._id;
-        const { status } = req.query;
+        const user = (req as any).user;
+        const userId = user?._id;
+        const userRole = user?.role;
+        const { status, projectId } = req.query;
 
-        const query: any = { manager: managerId };
+        const query: any = {};
+        if (userRole === "Manager") {
+            query.manager = userId;
+        } else if (userRole === "Employee") {
+            query["members.employee"] = userId;
+        }
 
         if (status) {
             const statusList = (status as string).split(",");
             query.status = { $in: statusList };
+        }
+
+        if (projectId) {
+            query.project = projectId;
         }
         const teams = await Team.find(query)
             .populate('openRoles.role')
@@ -111,8 +136,12 @@ const updateDraftTeam = asyncHandler(async (req: Request, res: Response) => {
         if (team.manager.toString() !== managerId.toString()) {
             throw new ApiError(403, "You are not authorized for this team");
         }
-        team.name = name;
-        team.project = projectId;
+        if (name) team.name = name;
+        if (projectId) team.project = projectId;
+
+        // Also allow updating status if provided
+        if (req.body.status) team.status = req.body.status;
+
         await team.save();
         return res.status(200).json(
             new ApiResponse(200, team, "Draft team updated successfully")
@@ -139,6 +168,10 @@ const deleteDraftTeam = asyncHandler(async (req: Request, res: Response) => {
             throw new ApiError(403, "You are not authorized for this team");
         }
         await team.deleteOne();
+
+        // Update project status (if it was the last team, or status needs re-calc)
+        await syncProjectStatus(String(team.project));
+
         return res.status(200).json(
             new ApiResponse(200, {}, "Draft team deleted successfully")
         );
@@ -167,8 +200,9 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             throw new ApiError(403, "Not authorized");
         }
 
-        if (!["DRAFT", "INVITATIONS_SENT"].includes(team.status)) {
-            throw new ApiError(400, "Suggestions can only be generated for DRAFT or INVITATIONS_SENT teams");
+        // Only allow suggestions for teams still in formation stages
+        if (!["DRAFT", "INVITATIONS_SENT", "WAITING"].includes(team.status)) {
+            throw new ApiError(400, `Cannot refresh suggestions for a ${team.status} team. Allowed stages: DRAFT, INVITATIONS_SENT, WAITING.`);
         }
 
         const project = await Project.findById(team.project);
@@ -203,22 +237,24 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             );
             const targetCount = openRoleEntry ? openRoleEntry.count : 0;
 
-            // If we are in INVITATIONS_SENT or it's a specific role request, check if it's actually open
-            if (team.status !== "DRAFT" || roleId) {
+            // For bulk generation (no specific roleId): skip roles that are already filled/closed
+            // For a specific roleId (Refresh button): always generate, regardless of status
+            if (!roleId && team.status !== "DRAFT") {
                 if (membersInRole >= targetCount && targetCount > 0) {
-                    // Role is filled, skip suggesting more
+                    // Role is filled — skip in bulk mode
                     continue;
                 }
-                // If it's not even in openRoles, skip unless it's a DRAFT where we might be exploring
-                if (!openRoleEntry && team.status !== "DRAFT") {
+                if (!openRoleEntry) {
+                    // Not an open role — skip in bulk mode
                     continue;
                 }
             }
 
-            // 1. Deterministic Scoring
+            // 1. Deterministic Scoring with weights
             const matches = await matchEmployeesToRole(
                 role._id.toString(),
-                role.numberOfPositions * 3 // Top 3 candidates per position
+                role.numberOfPositions * 3, // Top 3 candidates per position
+                team.matchingSettings
             );
 
             const roleCandidates = [];
@@ -283,7 +319,12 @@ const generateRoleSuggestions = asyncHandler(async (req: Request, res: Response)
             status: 'success'
         });
 
-        const populated = await team.populate('suggestions.role');
+        const populated = await Team.findById(team._id)
+            .populate('suggestions.role')
+            .populate({
+                path: 'suggestions.candidates.employee',
+                select: 'name skills currentWorkloadPercentage performanceRating totalExperienceYears availabilityStatus'
+            });
 
         return res.status(200).json(
             new ApiResponse(
@@ -430,7 +471,7 @@ const updateTeamStatus = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(400, "Status is required");
     }
 
-    if (!["DRAFT", "FINALIZED", "ACTIVE", "COMPLETED"].includes(status)) {
+    if (!["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FINALIZED", "FAILED", "ACTIVE", "COMPLETED"].includes(status)) {
         throw new ApiError(400, "Invalid status");
     }
 
@@ -632,8 +673,10 @@ const removeOpenRole = asyncHandler(async (req: Request, res: Response) => {
  */
 const getTeamStats = asyncHandler(async (req: Request, res: Response) => {
     try {
-        const managerId = (req as any).user?._id;
-        const stats = await teamRepository.getTeamListWithStats(managerId);
+        const user = (req as any).user;
+        const userId = user?._id;
+        const userRole = user?.role;
+        const stats = await teamRepository.getTeamListWithStats(userId, userRole);
 
         return res.status(200).json(
             new ApiResponse(200, stats, "Team statistics fetched successfully")
@@ -650,12 +693,28 @@ const getTeamStats = asyncHandler(async (req: Request, res: Response) => {
  */
 const getTeamById = asyncHandler(async (req: Request, res: Response) => {
     try {
+        const user = (req as any).user;
+        const userId = user?._id;
+        const userRole = user?.role;
+
         const { id } = req.params;
         const teamIdStr = id as string;
         const team = await teamRepository.getTeamDetailedById(teamIdStr);
 
         if (!team) {
             throw new ApiError(404, "Team not found");
+        }
+
+        // Authorization check
+        if (userRole === "Manager") {
+            if (team.manager._id.toString() !== userId.toString()) {
+                throw new ApiError(403, "Not authorized to view this team");
+            }
+        } else if (userRole === "Employee") {
+            const isMember = team.members.some((m: any) => m.employee._id.toString() === userId.toString());
+            if (!isMember) {
+                throw new ApiError(403, "Not authorized to view this team");
+            }
         }
 
         return res.status(200).json(

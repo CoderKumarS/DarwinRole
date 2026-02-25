@@ -71,6 +71,14 @@ const openRoleSchema = new Schema(
     { _id: false }
 );
 
+const matchingSettingsSchema = new Schema({
+    skillWeight: { type: Number, default: 50 },
+    experienceWeight: { type: Number, default: 10 },
+    performanceWeight: { type: Number, default: 10 },
+    workloadWeight: { type: Number, default: 20 },
+    availabilityWeight: { type: Number, default: 10 }
+}, { _id: false });
+
 const teamSchema = new Schema<ITeam>(
     {
         name: { type: String, required: true },
@@ -86,8 +94,17 @@ const teamSchema = new Schema<ITeam>(
         },
         status: {
             type: String,
-            enum: ["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FAILED", "ACTIVE", "COMPLETED"],
+            enum: ["DRAFT", "INVITATIONS_SENT", "WAITING", "CONFIRMED", "FINALIZED", "FAILED", "ACTIVE", "COMPLETED"],
             default: "DRAFT",
+        },
+        teamType: {
+            type: String,
+            enum: ["TECHNICAL", "PRESENTATION", "GENERAL"],
+            default: "TECHNICAL"
+        },
+        matchingSettings: {
+            type: matchingSettingsSchema,
+            default: () => ({})
         },
         members: [teamMemberSchema],
         openRoles: { type: [openRoleSchema], default: [] },
@@ -97,6 +114,9 @@ const teamSchema = new Schema<ITeam>(
                 type: String,
                 enum: ["LOW", "MEDIUM", "HIGH"],
             },
+            riskScore: Number,
+            confidenceScore: Number,
+            stabilityScore: Number,
             issues: [String],
             strengths: [String],
             recommendation: String,
@@ -106,7 +126,7 @@ const teamSchema = new Schema<ITeam>(
     { timestamps: true }
 );
 
-teamSchema.index({ project: 1 }, { unique: true });
+teamSchema.index({ project: 1 });
 
 const Team = model<ITeam>("Team", teamSchema);
 

@@ -56,7 +56,9 @@ export const createRole = asyncHandler(async (req: Request, res: Response) => {
  */
 export const getRolesByProject = asyncHandler(async (req: Request, res: Response) => {
     const { id: projectId } = req.params;
-    const managerId = (req as any).user?._id;
+    const user = (req as any).user;
+    const userId = user?._id;
+    const userRole = user?.role;
 
     if (typeof projectId !== 'string') {
         throw new ApiError(400, "Invalid Project ID format");
@@ -66,8 +68,18 @@ export const getRolesByProject = asyncHandler(async (req: Request, res: Response
     const project = await Project.findById(projectObjectId);
     if (!project) throw new ApiError(404, "Project not found");
 
-    if (project.manager.toString() !== managerId.toString()) {
-        throw new ApiError(403, "Not authorized");
+    if (userRole === "Manager") {
+        if (project.manager.toString() !== userId.toString()) {
+            throw new ApiError(403, "Not authorized");
+        }
+    } else if (userRole === "Employee") {
+        const team = await Team.findOne({
+            project: projectId,
+            "members.employee": userId
+        });
+        if (!team) {
+            throw new ApiError(403, "Not authorized to view roles for this project");
+        }
     }
 
     const roles = await Role.find({ project: projectId as string });
@@ -144,5 +156,45 @@ export const deleteRole = asyncHandler(async (req: Request, res: Response) => {
 
     return res.status(200).json(
         new ApiResponse(200, null, "Role deleted successfully")
+    );
+});
+
+/**
+ * @description Suggest a new role for a project (by Employee)
+ * @route POST /api/roles/suggest
+ * @access Private
+ */
+export const suggestRole = asyncHandler(async (req: Request, res: Response) => {
+    const { projectId, roleName, description, requiredSkills, numberOfPositions, priorityLevel } = req.body;
+    const employeeId = (req as any).user?._id;
+    const employeeName = (req as any).user?.name || "An employee";
+
+    if (!projectId || !roleName) {
+        throw new ApiError(400, "projectId and roleName are required");
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) throw new ApiError(404, "Project not found");
+
+    // Create a notification for the manager
+    const { Notification } = await import("#model/notification.model.js");
+
+    await Notification.create({
+        user: project.manager,
+        type: "ROLE_SUGGESTION",
+        message: `${employeeName} suggested a new role: ${roleName} for project "${project.name}"`,
+        metadata: {
+            projectId,
+            roleName,
+            description,
+            requiredSkills,
+            numberOfPositions,
+            priorityLevel,
+            suggestedBy: employeeId
+        }
+    });
+
+    return res.status(200).json(
+        new ApiResponse(200, null, "Role suggestion sent to manager")
     );
 });

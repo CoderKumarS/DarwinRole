@@ -32,34 +32,57 @@ class AIService {
     }
   }
 
-  async generateRoles(projectData: any) {
+  /** Strip markdown code fences that Gemini sometimes wraps JSON in, then parse */
+  private parseJSON(raw: string): any {
+    const cleaned = raw
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return JSON.parse(cleaned);
+  }
+
+  async generateRoles(projectData: any, existingRoles: any[] = []) {
+    const existingRolesContext = existingRoles.map(r => ({
+      id: r._id,
+      roleName: r.roleName,
+      description: r.description,
+      requiredSkills: r.requiredSkills
+    }));
+
     const prompt = `
-Project Details:
-Name: ${projectData.name}
-Description: ${projectData.description}
-Duration: ${projectData.duration}
-Budget: ${projectData.budget}
-Tags: ${projectData.tags?.join(", ")}
+      Project Details:
+      Name: ${projectData.name}
+      Description: ${projectData.description}
+      Tags: ${projectData.tags?.join(", ")}
 
-Generate required technical roles in this format:
+      Existing Roles in Database:
+      ${JSON.stringify(existingRolesContext, null, 2)}
 
-{
-  "roles": [
-    {
-      "roleName": "",
-      "description": "",
-      "requiredSkills": [
-        { "skillName": "", "minimumLevel": 1 }
-      ],
-      "numberOfPositions": 1,
-      "priorityLevel": 1
-    }
-  ]
-}
-`;
+      Task:
+      Identify which existing roles are suitable for this project and what new roles are needed.
+      Provide only the IDs of the recommended existing roles.
+      For new roles, provide full details.
+
+      Respond strictly in this format:
+      {
+        "recommendedExistingRoleIds": ["id1", "id2"],
+        "newRoles": [
+          {
+            "roleName": "",
+            "description": "",
+            "requiredSkills": [
+              { "skillName": "", "minimumLevel": 1 }
+            ],
+            "numberOfPositions": 1,
+            "priorityLevel": 1
+          }
+        ]
+      }
+    `;
 
     const result = await this.callLLM(prompt);
-    return JSON.parse(result as string);
+    return this.parseJSON(result as string);
   }
 
   async analyzeCandidate(data: any) {
@@ -91,7 +114,7 @@ Generate required technical roles in this format:
 
     try {
       const result = await this.callLLM(prompt);
-      const parsed = JSON.parse(result as string);
+      const parsed = this.parseJSON(result as string);
       return {
         reasoning: parsed.reasoning || "AI assessment unavailable",
         confidenceScore: typeof parsed.confidenceScore === 'number' ? parsed.confidenceScore : 50
@@ -119,31 +142,47 @@ Generate required technical roles in this format:
     3. Check for skill gaps against project requirements.
     4. Assess overall experience balance.
 
-    Respond strictly in JSON:
+    Respond strictly in JSON (no markdown, no code fences):
     {
-      "riskLevel": "LOW | MEDIUM | HIGH",
-      "issues": ["List of potential risks..."],
-      "strengths": ["List of team strengths..."],
+      "riskLevel": "LOW or MEDIUM or HIGH",
+      "riskScore": 45,
+      "confidenceScore": 80,
+      "stabilityScore": 60,
+      "issues": ["issue 1", "issue 2"],
+      "strengths": ["strength 1", "strength 2"],
       "recommendation": "Strategic advice to lower risk..."
     }
 `;
 
     try {
       const result = await this.callLLM(prompt);
-      const parsed = JSON.parse(result as string);
+      const rawText = result as string;
+      console.log("AI raw response (first 300 chars):", rawText.substring(0, 300));
+      const parsed = this.parseJSON(rawText);
       return {
-        riskLevel: parsed.riskLevel || "medium", // Default to medium if missing
+        riskLevel: parsed.riskLevel || "MEDIUM",
+        riskScore: typeof parsed.riskScore === 'number' ? parsed.riskScore : 50,
+        confidenceScore: typeof parsed.confidenceScore === 'number' ? parsed.confidenceScore : 50,
+        stabilityScore: typeof parsed.stabilityScore === 'number' ? parsed.stabilityScore : 50,
         issues: Array.isArray(parsed.issues) ? parsed.issues : [],
         strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
         recommendation: parsed.recommendation || "Review team composition manually."
       };
-    } catch (e) {
-      console.error("AI Analyze Team Risk Error:", e);
+    } catch (e: any) {
+      // Rethrow infrastructure errors (rate limits, API failures) — don't mask them with fake data
+      if (e?.statusCode) {
+        throw e;
+      }
+      // Only fall back for JSON parse failures
+      console.error("AI Analyze Team Risk parse error:", e?.message);
       return {
-        riskLevel: "HIGH",
-        issues: ["AI Analysis Failed"],
+        riskLevel: "MEDIUM" as const,
+        riskScore: 50,
+        confidenceScore: 50,
+        stabilityScore: 50,
+        issues: ["Analysis incomplete — could not parse AI response"],
         strengths: [],
-        recommendation: "Manual review required due to system error."
+        recommendation: "Please try again."
       };
     }
   }

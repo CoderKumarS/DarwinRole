@@ -5,6 +5,7 @@ export type TeamStatus =
   | "INVITATIONS_SENT"
   | "WAITING"
   | "CONFIRMED"
+  | "FINALIZED"
   | "FAILED"
   | "ACTIVE"
   | "COMPLETED";
@@ -40,10 +41,21 @@ export interface IRoleSuggestion {
 
 export interface IAITeamAnalysis {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
+  riskScore: number;
+  confidenceScore: number;
+  stabilityScore: number;
   issues: string[];
   strengths: string[];
   recommendation: string;
   lastAnalyzedAt: Date;
+}
+
+export interface IMatchingSettings {
+  skillWeight: number;
+  experienceWeight: number;
+  performanceWeight: number;
+  workloadWeight: number;
+  availabilityWeight: number;
 }
 
 // Team
@@ -52,6 +64,8 @@ export interface ITeam {
   project: Types.ObjectId;
   manager: Types.ObjectId;
   status: TeamStatus;
+  teamType: "TECHNICAL" | "PRESENTATION" | "GENERAL";
+  matchingSettings: IMatchingSettings;
 
   members: ITeamMember[];
 

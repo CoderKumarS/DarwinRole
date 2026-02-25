@@ -25,56 +25,53 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(403, "Not authorized to generate roles for this project");
     }
 
-    // 2️⃣ Call AI Service
+    // 2️⃣ Fetch ALL relevant roles for keyword/skill context
+    const allExistingRoles = await Role.find({}).lean();
+
+    // 3️⃣ Call AI Service with project and existing roles
     let aiResponse;
     try {
-        aiResponse = await aiService.generateRoles(project);
+        aiResponse = await aiService.generateRoles(project, allExistingRoles);
     } catch (error) {
         throw new ApiError(500, `AI role generation failed ${error}`);
     }
 
-    if (!aiResponse?.roles || !Array.isArray(aiResponse.roles)) {
+    if (!aiResponse || (!aiResponse.recommendedExistingRoleIds && !aiResponse.newRoles)) {
         throw new ApiError(500, "Invalid AI response format");
     }
 
-    // 3️⃣ Validate & Sanitize AI Output (cap at 10)
-    const sanitized = aiResponse.roles.slice(0, 10).map((role: any) => {
-        if (!role.roleName) {
-            throw new ApiError(400, "AI returned invalid role without roleName");
-        }
-        return {
-            project: project._id,
-            roleName: role.roleName,
-            description: role.description || "",
-            requiredSkills: Array.isArray(role.requiredSkills)
-                ? role.requiredSkills.map((skill: any) => ({
-                    skillName: skill.skillName,
-                    minimumLevel: Math.min(Math.max(skill.minimumLevel || 1, 1), 5),
-                }))
-                : [],
-            numberOfPositions: role.numberOfPositions || 1,
-            priorityLevel: role.priorityLevel || 1,
-        };
-    });
-
-    // 4️⃣ Fetch existing roles for this project to detect duplicates
-    const existingRoles = await Role.find({ project: project._id }).lean();
-    const existingNames = new Set(
-        existingRoles.map((r: any) => r.roleName.trim().toLowerCase())
+    // 4️⃣ Process Recommended Existing Roles
+    const recommendedExistingRoles = allExistingRoles.filter(r =>
+        aiResponse.recommendedExistingRoleIds?.includes(String(r._id))
     );
 
-    // Split: new vs already-stored
-    const toInsert = sanitized.filter(
-        (r: any) => !existingNames.has(r.roleName.trim().toLowerCase())
-    );
-    const skipped = sanitized.filter(
-        (r: any) => existingNames.has(r.roleName.trim().toLowerCase())
-    );
+    // 5️⃣ Process New Roles (Sanitize and Insert)
+    const newRolesToCreate = (aiResponse.newRoles || []).slice(0, 10).map((role: any) => ({
+        project: project._id,
+        roleName: role.roleName,
+        description: role.description || "",
+        requiredSkills: Array.isArray(role.requiredSkills)
+            ? role.requiredSkills.map((skill: any) => ({
+                skillName: skill.skillName,
+                minimumLevel: Math.min(Math.max(skill.minimumLevel || 1, 1), 5),
+            }))
+            : [],
+        numberOfPositions: role.numberOfPositions || 1,
+        priorityLevel: role.priorityLevel || 1,
+    }));
 
-    // 5️⃣ Insert only new roles
-    const createdRoles = toInsert.length > 0
-        ? await Role.insertMany(toInsert)
+    // Filter out duplicates (by name) just in case AI suggested something that exists for THIS project
+    const projectExistingRoles = await Role.find({ project: project._id }).lean();
+    const projectExistingNames = new Set(projectExistingRoles.map(r => r.roleName.toLowerCase().trim()));
+
+    const finalizedNewRoles = newRolesToCreate.filter((r: any) => !projectExistingNames.has(r.roleName.toLowerCase().trim()));
+
+    const createdRoles = finalizedNewRoles.length > 0
+        ? await Role.insertMany(finalizedNewRoles)
         : [];
+
+    // Combine for response
+    const fullRoleList = [...createdRoles, ...recommendedExistingRoles];
 
     // Track usage (fire-and-forget)
     aiUsageService.trackUsage({
@@ -88,25 +85,13 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         status: 'success'
     });
 
-    // 6️⃣ Full response: newly created + already-existing duplicates
-    const alreadyExisting = existingRoles.filter(
-        (r: any) => skipped.some(
-            (s: any) => s.roleName.trim().toLowerCase() === r.roleName.trim().toLowerCase()
-        )
-    );
-
-    const fullRoleList = [...createdRoles, ...alreadyExisting];
-
-    const message = skipped.length > 0
-        ? `Roles generated. ${createdRoles.length} new role(s) created, ${skipped.length} duplicate(s) skipped.`
-        : `${createdRoles.length} role(s) generated successfully using AI`;
+    const message = `${createdRoles.length} new role(s) created, ${recommendedExistingRoles.length} existing role(s) recommended.`;
 
     return res.status(201).json(
         new ApiResponse(201, {
             roles: fullRoleList,
             created: createdRoles.length,
-            skipped: skipped.length,
-            skippedNames: skipped.map((r: any) => r.roleName)
+            recommended: recommendedExistingRoles.length
         }, message)
     );
 }

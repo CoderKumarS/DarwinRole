@@ -5,6 +5,7 @@ import { Invitation } from "#model/invitation.model.js";
 import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import { Types } from "mongoose";
+import { syncTeamStatus } from "#service/lifecycle.service.js";
 
 /**
  * @desc Send invitations to all members in a draft team
@@ -63,6 +64,9 @@ export const sendInvitations = asyncHandler(async (req: Request, res: Response) 
     team.status = "INVITATIONS_SENT";
     await team.save();
 
+    // Re-evaluate team status (e.g. maybe it should be WAITING immediately)
+    await syncTeamStatus(teamId as string);
+
     // 7. (Future) Trigger Notifications/Email via Redis Queue
 
     return res.status(200).json(
@@ -105,69 +109,35 @@ export const respondToInvitation = asyncHandler(async (req: Request, res: Respon
     invitation.respondedAt = new Date();
     await invitation.save();
 
-    // 5. Check Team Status (If Accepted)
-    if (status === "ACCEPTED") {
-        const teamId = invitation.team;
-
-        // Check if all members have accepted
-        const pendingInvitations = await Invitation.countDocuments({
-            team: teamId,
-            status: "PENDING"
-        });
-
-        const rejectedInvitations = await Invitation.countDocuments({
-            team: teamId,
-            status: "REJECTED"
-        });
-
-        if (pendingInvitations === 0 && rejectedInvitations === 0) {
-            // All accepted!
-            await Team.findByIdAndUpdate(teamId, { status: "CONFIRMED" });
-        } else if (rejectedInvitations > 0) {
-            // If any rejected, team might need attention, but we don't auto-fail yet
-            // Maybe set to WAITING or keep as INVITATIONS_SENT logic
-            // For now, let's keep it simple. If all are resolved (no pending), we can see.
-            // But the requirement says: "If REJECTED -> team.status = FAILED"
-            await Team.findByIdAndUpdate(teamId, { status: "FAILED" });
-        }
-    } else if (status === "REJECTED") {
-        // Immediate fail on rejection as per requirement
+    // 5. Sync Team Status & Fallback Logic
+    if (status === "REJECTED") {
         const team = await Team.findById(invitation.team);
         if (team) {
             team.status = "FAILED";
-
             // REMOVE MEMBER from team.members on rejection
             const memberIndex = team.members.findIndex(m => m.employee.toString() === invitation.employee.toString());
             if (memberIndex !== -1) {
                 team.members.splice(memberIndex, 1);
             }
-
             await team.save();
 
             // FALLBACK LOGIC: Find next best candidate
-            // 1. Get the role of the rejected employee
             const roleId = invitation.role;
-
-            // 2. Find suggestions for this role
-            const roleSuggestion = team.suggestions.find(s => s.role.toString() === roleId.toString());
+            const roleSuggestion = team.suggestions.find((s: any) => s.role.toString() === roleId.toString());
 
             if (roleSuggestion) {
-                // 3. Filter out already invited candidates (including the one who just rejected)
-                // We need to fetch all invitations for this team and role to know who was already invited
                 const previousInvites = await Invitation.find({
                     team: team._id,
                     role: roleId
                 }).select('employee');
 
-                const invitedEmployeeIds = previousInvites.map(i => i.employee.toString());
+                const invitedEmployeeIds = previousInvites.map((i: any) => i.employee.toString());
 
-                // 4. Find highest scoring candidate NOT in invited list
                 const nextBestCandidate = roleSuggestion.candidates
-                    .sort((a, b) => b.score - a.score) // Descending score
-                    .find(c => !invitedEmployeeIds.includes(c.employee.toString()));
+                    .sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
+                    .find((c: any) => !invitedEmployeeIds.includes(c.employee.toString()));
 
                 if (nextBestCandidate) {
-                    // 5. Create Notification for Manager
                     const { Notification } = await import("#model/notification.model.js");
                     const { default: Employee } = await import("#model/employee.model.js");
                     const candidateInfo = await Employee.findById(nextBestCandidate.employee).select('name');
@@ -190,6 +160,9 @@ export const respondToInvitation = asyncHandler(async (req: Request, res: Respon
             }
         }
     }
+
+    // Call syncTeamStatus to handle automated transitions (e.g. to ACTIVE if all accepted)
+    await syncTeamStatus(String(invitation.team));
 
     return res.status(200).json(
         new ApiResponse(200, invitation, `Invitation ${status.toLowerCase()} successfully`)
@@ -242,6 +215,9 @@ export const sendIndividualInvitation = asyncHandler(async (req: Request, res: R
         await team.save();
     }
 
+    // Sync team status (might move to WAITING if all roles invited)
+    await syncTeamStatus(teamId as string);
+
     return res.status(201).json(
         new ApiResponse(201, invitation, "Invitation sent successfully")
     );
@@ -254,13 +230,22 @@ export const sendIndividualInvitation = asyncHandler(async (req: Request, res: R
  */
 export const getInvitationsByTeam = asyncHandler(async (req: Request, res: Response) => {
     const { teamId } = req.params;
-    const managerId = (req as any).user?._id;
+    const user = (req as any).user;
+    const userId = user?._id;
+    const userRole = user?.role;
 
     const team = await Team.findById(teamId);
     if (!team) throw new ApiError(404, "Team not found");
 
-    if (team.manager.toString() !== managerId.toString()) {
-        throw new ApiError(403, "Not authorized");
+    if (userRole === "Manager") {
+        if (team.manager.toString() !== userId.toString()) {
+            throw new ApiError(403, "Not authorized");
+        }
+    } else if (userRole === "Employee") {
+        const isMember = team.members.some(m => m.employee.toString() === userId.toString());
+        if (!isMember) {
+            throw new ApiError(403, "Not authorized to view invitations for this team");
+        }
     }
 
     const invitations = await Invitation.find({ team: teamId as any })

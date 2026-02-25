@@ -1,12 +1,16 @@
 import Project from "#model/project.model.js";
 import { Types } from "mongoose";
 
-export const getProjectListWithStats = async (managerId: string) => {
+export const getProjectListWithStats = async (userId: string, userRole: string) => {
+    const matchQuery: any = {};
+
+    if (userRole === "Manager") {
+        matchQuery.manager = new Types.ObjectId(userId);
+    }
+
     return await Project.aggregate([
         {
-            $match: {
-                manager: new Types.ObjectId(managerId)
-            }
+            $match: matchQuery
         },
         {
             $lookup: {
@@ -37,9 +41,16 @@ export const getProjectListWithStats = async (managerId: string) => {
             }
         },
         {
+            $match: userRole === "Employee" ? {
+                "teamDetails.members.employee": new Types.ObjectId(userId)
+            } : {}
+        },
+        {
             $addFields: {
                 totalRolesCount: { $size: { $ifNull: ["$requiredRoles", []] } },
                 teamStatus: { $ifNull: ["$teamDetails.status", "NOT_FOUND"] },
+                teamName: { $ifNull: ["$teamDetails.name", null] },
+                teamId: { $ifNull: ["$teamDetails._id", null] },
                 filledRolesCount: { $size: { $ifNull: ["$teamDetails.members", []] } }
             }
         },
@@ -53,6 +64,8 @@ export const getProjectListWithStats = async (managerId: string) => {
                 totalRolesCount: 1,
                 filledRolesCount: 1,
                 teamStatus: 1,
+                teamName: 1,
+                teamId: 1,
                 createdAt: 1,
                 updatedAt: 1
             }

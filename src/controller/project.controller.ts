@@ -59,9 +59,21 @@ export const createProject = asyncHandler(
 export const getProjects = asyncHandler(
     async (req: Request, res: Response) => {
         try {
-            const managerId = (req as any).user?._id;
+            const user = (req as any).user;
+            const userId = user?._id;
+            const userRole = user?.role;
 
-            const projects = await Project.find({ manager: managerId }).sort({
+            const query: any = {};
+            if (userRole === "Manager") {
+                query.manager = userId;
+            } else if (userRole === "Employee") {
+                // Find teams where user is a member
+                const memberTeams = await Team.find({ "members.employee": userId });
+                const projectIds = memberTeams.map(t => t.project);
+                query._id = { $in: projectIds };
+            }
+
+            const projects = await Project.find(query).sort({
                 createdAt: -1,
             });
 
@@ -90,15 +102,30 @@ export const getProjectById = asyncHandler(
                 throw new ApiError(400, "Invalid project ID");
             }
 
-            const managerId = (req as any).user?._id;
+            const user = (req as any).user;
+            const userId = user?._id;
+            const userRole = user?.role;
 
-            const project = await Project.findOne({
-                _id: projectId,
-                manager: managerId,
-            });
+            let project = await Project.findById(projectId);
 
             if (!project) {
                 throw new ApiError(404, "Project not found");
+            }
+
+            // Authorization check
+            if (userRole === "Manager") {
+                if (project.manager.toString() !== userId.toString()) {
+                    throw new ApiError(403, "Not authorized to view this project");
+                }
+            } else if (userRole === "Employee") {
+                // Check if employee is part of a team for this project
+                const team = await Team.findOne({
+                    project: projectId,
+                    "members.employee": userId
+                });
+                if (!team) {
+                    throw new ApiError(403, "Not authorized to view this project");
+                }
             }
 
             return res
@@ -265,8 +292,11 @@ export const updateProjectStatus = asyncHandler(
 export const getProjectStats = asyncHandler(
     async (req: Request, res: Response) => {
         try {
-            const managerId = (req as any).user?._id;
-            const stats = await projectRepository.getProjectListWithStats(managerId);
+            const user = (req as any).user;
+            const userId = user?._id;
+            const userRole = user?.role;
+
+            const stats = await projectRepository.getProjectListWithStats(userId, userRole);
 
             return res
                 .status(200)
