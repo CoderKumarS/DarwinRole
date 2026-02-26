@@ -1,0 +1,32 @@
+
+> backend@1.0.0 dev
+> tsc-watch --onSuccess "nodemon dist/server.js"
+
+[2J[3J[H1:15:18 PM - Starting compilation in watch mode...
+
+
+  #  Node.js[852913]: void node::ResetStdio() at ../src/node.cc:751
+  #  Assertion failed: !(err != 0) || (err == -1 && (*__errno_location ()) == 1)
+
+----- Native stack trace -----
+
+ 1: 0xcb3137 node::Assert(node::AssertionInfo const&) [node]
+ 2: 0xc5f934  [node]
+ 3: 0x7edbc4e47a76  [/lib/x86_64-linux-gnu/libc.so.6]
+ 4: 0x7edbc4e47bbe  [/lib/x86_64-linux-gnu/libc.so.6]
+ 5: 0xbbf62f node::DefaultProcessExitHandlerInternal(node::Environment*, node::ExitCode) [node]
+ 6: 0xc1ef1f node::Environment::Exit(node::ExitCode) [node]
+ 7: 0xf4e7cf v8::internal::FunctionCallbackArguments::Call(v8::internal::CallHandlerInfo) [node]
+ 8: 0xf4f03d  [node]
+ 9: 0xf4f505 v8::internal::Builtin_HandleApiCall(int, unsigned long*, v8::internal::Isolate*) [node]
+10: 0x1959df6  [node]
+
+  #  Node.js[852913]: void node::ResetStdio() at ../src/node.cc:751
+  #  Assertion failed: !(err != 0) || (err == -1 && (*__errno_location ()) == 1)
+
+----- Native stack trace -----
+
+ 1: 0xcb3137 node::Assert(node::AssertionInfo const&) [node]
+ 2: 0xc5f934  [node]
+ 3: 0xc5ff4d node::TrapWebAssemblyOrContinue(int, siginfo_t*, void*) [node]
+ 4: 0x7edbc4e45330  [/lib/x86_64-linux-gnu/libc.so.6]

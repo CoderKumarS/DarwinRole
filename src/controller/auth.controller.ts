@@ -1,5 +1,12 @@
 import type { Request, Response } from "express";
-import employeeModel from "#model/employee.model.js";
+import {
+    createEmployee,
+    findEmployeeByEmail,
+    findEmployeeByEmailOrName,
+    findEmployeeById,
+    updateEmployeeById,
+    clearRefreshToken
+} from "#repository/employee.repository.js";
 import { ApiError } from "#utils/apiError.js";
 import { asyncHandler } from "#utils/asyncHandler.js";
 import { ApiResponse } from "#utils/apiResponse.js";
@@ -60,16 +67,14 @@ const registerEmployee = asyncHandler(async (req: Request, res: Response) => {
     }
 
     // check if user already exists
-    const existedEmployee = await employeeModel.findOne({
-        $or: [{ email }, { name }]
-    });
+    const existedEmployee = await findEmployeeByEmailOrName(email, name);
 
     if (existedEmployee) {
         throw new ApiError(409, "Employee already exists");
     }
 
     // create employee object
-    const employee = await employeeModel.create({
+    const employee = await createEmployee({
         name,
         email,
         password,
@@ -127,19 +132,19 @@ const loginEmployee = asyncHandler(async (req: Request, res: Response) => {
     }
 
     // check if user exists
-    const employee = await employeeModel.findOne({ email });
+    const employee = await findEmployeeByEmail(email);
     if (!employee) {
         throw new ApiError(404, "User not found");
     }
 
     // check password
-    const isPasswordCorrect = await employee.isPasswordCorrect(password);
+    const isPasswordCorrect = await (employee as any).isPasswordCorrect(password);
     if (!isPasswordCorrect) {
         throw new ApiError(401, "Invalid password");
     }
 
     // generate access token and refresh token
-    const { accessToken, refreshToken } = await generateTokens(employee._id);
+    const { accessToken, refreshToken } = await generateTokens(employee._id as any);
 
     // remove password and refresh token
     const employeeObj = employee.toObject();
@@ -165,11 +170,8 @@ const loginEmployee = asyncHandler(async (req: Request, res: Response) => {
  * @access Private
  */
 const logoutEmployee = asyncHandler(async (req: Request, res: Response) => {
-    const employee = await employeeModel.findByIdAndUpdate(
-        req.user?._id,
-        { $set: { refreshToken: undefined } },
-        { new: true }
-    );
+    const employee = await clearRefreshToken((req as any).user?._id);
+
     if (!employee) {
         throw new ApiError(404, "User not found");
     }
@@ -204,7 +206,7 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
         ) as refreshTokenJWTPayload;
 
         // check if user exists
-        const employee = await employeeModel.findById(decodedToken._id).select("-password");
+        const employee = await findEmployeeById(decodedToken._id);
 
         if (!employee) {
             throw new ApiError(401, "Invalid refresh token");
@@ -216,7 +218,7 @@ const refreshAccessToken = asyncHandler(async (req: Request, res: Response) => {
         }
 
         // generate new access token and refresh token
-        const { accessToken, refreshToken: newRefreshToken } = await generateTokens(employee._id, true);
+        const { accessToken, refreshToken: newRefreshToken } = await generateTokens(employee._id as any, true);
 
         // remove password and refresh token
         return res
@@ -244,11 +246,6 @@ const updateProfile = asyncHandler(async (req: Request, res: Response) => {
     const employeeId = (req as any).user._id;
     const updates = req.body;
 
-    // Fields that are allowed to be updated directly
-    // name, designation, department, skills, totalExperienceYears, pastProjects, availabilityStatus, currentWorkloadPercentage, performanceRating (maybe not performanceRating?)
-    // User said: "add data as per employee schema but cannot edit email"
-    // So I will blacklist restricted fields instead of whitelisting, to catch more.
-
     const restrictedFields = [
         "email",
         "password",
@@ -262,11 +259,7 @@ const updateProfile = asyncHandler(async (req: Request, res: Response) => {
 
     restrictedFields.forEach((field) => delete updates[field]);
 
-    const employee = await employeeModel.findByIdAndUpdate(
-        employeeId,
-        { $set: updates },
-        { new: true, runValidators: true }
-    ).select("-password -refreshToken");
+    const employee = await updateEmployeeById(employeeId, updates);
 
     if (!employee) {
         throw new ApiError(404, "Employee not found");

@@ -1,8 +1,11 @@
 import { asyncHandler } from "#utils/asyncHandler.js";
 import type { Request, Response } from "express";
-import Team from "#model/team.model.js";
-import { Invitation } from "#model/invitation.model.js";
-import { Notification } from "#model/notification.model.js";
+import { findTeamById } from "#repository/team.repository.js";
+import { createInvitation } from "#repository/invitation.repository.js";
+import { markAsRead, createNotification } from "#repository/notification.repository.js";
+import { findEmployeeById } from "#repository/employee.repository.js";
+import { findProjectById } from "#repository/project.repository.js";
+import { findRoleById } from "#repository/role.repository.js";
 import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import { Types } from "mongoose";
@@ -18,7 +21,8 @@ export const triggerFallback = asyncHandler(async (req: Request, res: Response) 
     const managerId = (req as any).user?._id;
 
     // 1. Fetch Team
-    const team = await Team.findById(teamId);
+    const team = await findTeamById(teamId as string);
+
     if (!team) {
         throw new ApiError(404, "Team not found");
     }
@@ -34,23 +38,22 @@ export const triggerFallback = asyncHandler(async (req: Request, res: Response) 
     }
 
     // 4. Update Team Member
-    // Find the member entry for this role (which should be the rejected one)
+    // Find the member entry for this role (might be missing if removed on rejection)
     const memberIndex = team.members.findIndex(m => m.role.toString() === roleId.toString());
 
-    if (memberIndex === -1) {
-        throw new ApiError(400, "Role not found in team members");
+    if (memberIndex !== -1 && team.members && team.members[memberIndex]) {
+        // Update the member in place
+        team.members[memberIndex].employee = new Types.ObjectId(candidateId);
+    } else if (team.members) {
+
+        // Add as a new member entry for this role
+        team.members.push({
+            employee: new Types.ObjectId(candidateId),
+            role: new Types.ObjectId(roleId),
+            allocationPercentage: 100 // Default to 100% for fallbacks
+        });
     }
 
-    // Remove old member and add new one
-    // We keep the same allocation percentage
-    const memberToUpdate = team.members[memberIndex];
-
-    if (!memberToUpdate) {
-        throw new ApiError(500, "Member not found at index");
-    }
-
-    // Update the member in place
-    memberToUpdate.employee = new Types.ObjectId(candidateId);
 
     // 5. Update Team Status
     // If it was FAILED, move it back to INVITATIONS_SENT
@@ -60,9 +63,9 @@ export const triggerFallback = asyncHandler(async (req: Request, res: Response) 
 
     await team.save();
 
-    // 6. Create New Invitation
-    const newInvitation = await Invitation.create({
+    const newInvitation = await createInvitation({
         team: team._id,
+        project: team.project, // Mandatory project reference
         role: new Types.ObjectId(roleId),
         employee: new Types.ObjectId(candidateId),
         invitedBy: managerId,
@@ -70,9 +73,29 @@ export const triggerFallback = asyncHandler(async (req: Request, res: Response) 
         expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000) // 48 hours
     });
 
+    // 6.1 Notify Candidate
+    const projectDoc = await findProjectById(String(team.project));
+    const roleDoc = await findRoleById(String(roleId));
+
+    await createNotification({
+        user: new Types.ObjectId(candidateId),
+        type: "INVITATION",
+        message: `Recommendation: You have been selected for team "${team.name}" as ${roleDoc?.roleName || "a member"} for project "${projectDoc?.name || "Project"}".`,
+        referenceId: newInvitation._id,
+        metadata: {
+            teamId: team._id,
+            projectId: team.project,
+            roleId: roleId,
+            invitationId: newInvitation._id,
+            projectName: projectDoc?.name,
+            teamName: team.name,
+            roleName: roleDoc?.roleName
+        }
+    });
+
     // 7. Resolve Notification (if provided)
     if (notificationId) {
-        await Notification.findByIdAndUpdate(notificationId, { isRead: true });
+        await markAsRead(notificationId);
     }
 
     return res.status(200).json(

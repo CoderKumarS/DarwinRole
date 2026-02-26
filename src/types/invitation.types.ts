@@ -4,6 +4,7 @@ export type InvitationStatus = "PENDING" | "ACCEPTED" | "REJECTED";
 
 export interface IInvitation {
     team: Types.ObjectId;
+    project: Types.ObjectId; // Reference to target project
     employee: Types.ObjectId;
     role: Types.ObjectId;
     invitedBy: Types.ObjectId;

@@ -1,8 +1,7 @@
 import type { Request, Response } from "express";
 import { asyncHandler } from "#utils/asyncHandler.js";
 import { ApiResponse } from "#utils/apiResponse.js";
-import { AIUsage } from "#model/aiUsage.model.js";
-import mongoose from "mongoose";
+import { getAIUsageStats } from "#repository/aiUsage.repository.js";
 
 /**
  * @description Get aggregated AI usage stats for the authenticated user
@@ -11,60 +10,15 @@ import mongoose from "mongoose";
  */
 export const getAIUsage = asyncHandler(async (req: Request, res: Response) => {
     const managerId = (req as any).user?._id;
-
     const { projectId, startDate, endDate } = req.query;
 
-    // Build match stage
-    const match: Record<string, any> = {
-        tenantId: new mongoose.Types.ObjectId(managerId)
-    };
+    const { summary, recentRecords } = await getAIUsageStats(
+        String(managerId),
+        projectId as string | undefined,
+        startDate as string | undefined,
+        endDate as string | undefined
+    );
 
-    if (projectId && typeof projectId === "string") {
-        match.projectId = new mongoose.Types.ObjectId(projectId);
-    }
-
-    if (startDate || endDate) {
-        match.requestTimestamp = {};
-        if (startDate) match.requestTimestamp.$gte = new Date(startDate as string);
-        if (endDate) match.requestTimestamp.$lte = new Date(endDate as string);
-    }
-
-    // Aggregation: summary grouped by feature
-    const summary = await AIUsage.aggregate([
-        { $match: match },
-        {
-            $group: {
-                _id: "$feature",
-                totalRequests: { $sum: 1 },
-                totalCost: { $sum: "$cost" },
-                totalInputTokens: { $sum: "$tokensInput" },
-                totalOutputTokens: { $sum: "$tokensOutput" },
-                successCount: { $sum: { $cond: [{ $eq: ["$status", "success"] }, 1, 0] } },
-                failedCount: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } }
-            }
-        },
-        {
-            $project: {
-                feature: "$_id",
-                totalRequests: 1,
-                totalCost: { $round: ["$totalCost", 6] },
-                totalInputTokens: 1,
-                totalOutputTokens: 1,
-                successCount: 1,
-                failedCount: 1,
-                _id: 0
-            }
-        },
-        { $sort: { totalRequests: -1 } }
-    ]);
-
-    // Recent 20 records
-    const recentRecords = await AIUsage.find(match)
-        .sort({ requestTimestamp: -1 })
-        .limit(20)
-        .lean();
-
-    // Overall totals
     const totals = summary.reduce(
         (acc, row) => {
             acc.totalRequests += row.totalRequests;

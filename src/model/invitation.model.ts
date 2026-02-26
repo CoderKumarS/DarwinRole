@@ -8,6 +8,11 @@ const invitationSchema = new Schema<IInvitation>(
             ref: "Team",
             required: true,
         },
+        project: {
+            type: Schema.Types.ObjectId,
+            ref: "Project",
+            required: true,
+        },
         employee: {
             type: Schema.Types.ObjectId,
             ref: "Employee",

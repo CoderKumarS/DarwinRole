@@ -1,6 +1,6 @@
 import { asyncHandler } from "#utils/asyncHandler.js";
 import type { Request, Response } from "express";
-import { Notification } from "#model/notification.model.js";
+import { getNotificationsByUser, markNotificationAsRead, markAllNotificationsAsRead } from "#repository/notification.repository.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import { ApiError } from "#utils/apiError.js";
 
@@ -11,10 +11,7 @@ import { ApiError } from "#utils/apiError.js";
  */
 export const getNotifications = asyncHandler(async (req: Request, res: Response) => {
     const userId = (req as any).user?._id;
-
-    const notifications = await Notification.find({ user: userId })
-        .sort({ createdAt: -1 });
-
+    const notifications = await getNotificationsByUser(String(userId));
     return res.status(200).json(
         new ApiResponse(200, notifications, "Notifications fetched successfully")
     );
@@ -28,17 +25,11 @@ export const getNotifications = asyncHandler(async (req: Request, res: Response)
 export const markAsRead = asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const userId = (req as any).user?._id;
-
-    const notification = await Notification.findOneAndUpdate(
-        { _id: id, user: userId },
-        { isRead: true },
-        { new: true }
-    );
+    const notification = await markNotificationAsRead(id as string, String(userId));
 
     if (!notification) {
         throw new ApiError(404, "Notification not found");
     }
-
     return res.status(200).json(
         new ApiResponse(200, notification, "Notification marked as read")
     );
@@ -51,12 +42,7 @@ export const markAsRead = asyncHandler(async (req: Request, res: Response) => {
  */
 export const markAllAsRead = asyncHandler(async (req: Request, res: Response) => {
     const userId = (req as any).user?._id;
-
-    await Notification.updateMany(
-        { user: userId, isRead: false },
-        { isRead: true }
-    );
-
+    await markAllNotificationsAsRead(String(userId));
     return res.status(200).json(
         new ApiResponse(200, {}, "All notifications marked as read")
     );

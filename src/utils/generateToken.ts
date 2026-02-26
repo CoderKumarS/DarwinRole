@@ -1,4 +1,4 @@
-import employeeModel from "#model/employee.model.js";
+import { findEmployeeById } from "#repository/employee.repository.js";
 import type { refreshTokenJWTPayload } from "#types/types.js";
 import type { Types } from "mongoose";
 import { ApiError } from "./apiError.js";
@@ -7,7 +7,9 @@ import jwt from "jsonwebtoken";
 const generateTokens = async (userId: Types.ObjectId, checkToken: boolean = false) => {
     try {
         // find user by id
-        const user = await employeeModel.findById(userId);
+        const user = await findEmployeeById(String(userId));
+
+
         if (!user) throw new ApiError(404, "User not found");
 
         // generate access token
