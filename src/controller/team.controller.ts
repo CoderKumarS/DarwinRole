@@ -8,7 +8,7 @@ import { validateStatusTransition } from "#service/teams/teamLifecycle.service.j
 import { validateTeamBeforeFinalize } from "#service/teams/teamValidation.service.js";
 import { aiService } from "#service/ai/ai.service.js";
 import { aiUsageService } from "#service/ai/usage.service.js";
-import { syncProjectStatus } from "#service/lifecycle.service.js";
+import { syncProjectStatus, syncTeamStatus } from "#service/lifecycle.service.js";
 import {
     getTeamListWithStats,
     getTeamDetailedById,
@@ -22,6 +22,8 @@ import {
 import { findProjectById } from "#repository/project.repository.js";
 import { findRoleById, findRolesByProject, findRoleByIdAndProject } from "#repository/role.repository.js";
 import Employee from "#model/employee.model.js";
+import { createInvitation, findActiveInvitationForRole } from "#repository/invitation.repository.js";
+import { createNotification } from "#repository/notification.repository.js";
 
 /**
  * @description Create a draft team
@@ -474,6 +476,109 @@ const getTeamById = asyncHandler(async (req: Request, res: Response) => {
     return res.status(200).json(new ApiResponse(200, team, "Team details fetched successfully"));
 });
 
+/**
+ * @description Add a candidate manually to a role and send invitation
+ * @route POST /api/v1/teams/:id/manual-candidate
+ * @access Private
+ */
+const addManualCandidate = asyncHandler(async (req: Request, res: Response) => {
+    const teamId = req.params.id as string;
+
+    const managerId = (req as any).user?._id;
+    const roleId = req.body.roleId as string;
+    const employeeId = req.body.employeeId as string;
+
+    if (!roleId || !employeeId) throw new ApiError(400, "roleId and employeeId are required");
+
+    const team = await findTeamById(teamId as string);
+    if (!team) throw new ApiError(404, "Team not found");
+    if (team.manager.toString() !== String(managerId)) throw new ApiError(403, "Not authorized");
+
+    const role = await findRoleById(roleId as string);
+    if (!role) throw new ApiError(404, "Role not found");
+    if (role.project.toString() !== team.project.toString()) throw new ApiError(400, "Role mismatch");
+
+    const employee = await Employee.findById(employeeId);
+    if (!employee) throw new ApiError(404, "Employee not found");
+
+    // 1. Update suggestions if not present
+    let roleSuggestion = team.suggestions.find(s => s.role.toString() === roleId);
+    if (!roleSuggestion) {
+        const newSuggestion = { role: new Types.ObjectId(roleId), candidates: [] };
+        team.suggestions.push(newSuggestion as any);
+        // Find it again to get the reference in the array
+        roleSuggestion = team.suggestions.find(s => s.role.toString() === roleId);
+    }
+
+    if (!roleSuggestion) throw new ApiError(500, "Failed to initialize role suggestion");
+
+    const alreadyInSuggestions = roleSuggestion.candidates.some(c => c.employee.toString() === employeeId);
+    if (!alreadyInSuggestions) {
+        roleSuggestion.candidates.push({
+            employee: new Types.ObjectId(employeeId),
+            score: 100,
+            aiConfidence: 100,
+            reasoning: "Manually added by manager",
+            selected: false
+        } as any);
+    }
+
+    await team.save();
+
+    // 2. Send individual invitation
+    const existingActive = await findActiveInvitationForRole(teamId as string, roleId);
+    if (existingActive) {
+        throw new ApiError(400, "An invitation is already pending for this role. Cancel it before sending a new one.");
+    }
+
+    const project = await findProjectById(String(team.project));
+    const invitation = await createInvitation({
+        team: teamId,
+        project: team.project,
+        employee: employeeId,
+        role: roleId,
+        invitedBy: managerId,
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000)
+    });
+
+    if (team.status === "DRAFT") {
+        await updateTeamStatus(teamId, "INVITATIONS_SENT");
+    }
+
+    await createNotification({
+        user: employeeId,
+        type: "INVITATION",
+        message: `You have been invited to join team "${team.name}" as ${role.roleName} for project "${project?.name || "Project"}".`,
+        referenceId: invitation._id,
+        metadata: {
+            teamId: team._id,
+            projectId: team.project,
+            roleId: roleId,
+            invitationId: invitation._id,
+            projectName: project?.name,
+            teamName: team.name,
+            roleName: role.roleName
+        }
+    });
+
+    await syncTeamStatus(teamId as string);
+
+    // Return populated team for UI update
+    const { default: TeamModel } = await import("#model/team.model.js");
+    const populated = await TeamModel.findById(teamId)
+        .populate('suggestions.role')
+        .populate({
+            path: 'suggestions.candidates.employee',
+            select: 'name skills currentWorkloadPercentage performanceRating totalExperienceYears availabilityStatus'
+        })
+        .populate('members.employee')
+        .populate('members.role')
+        .populate('openRoles.role');
+
+    return res.status(200).json(new ApiResponse(200, populated, "Candidate added and invitation sent successfully"));
+});
+
 
 // Alias to avoid shadowing the repository import
 const updateTeamStatusController = updateTeamStatusHandler;
@@ -490,5 +595,6 @@ export {
     analyzeTeamRisk,
     addOpenRole,
     removeOpenRole,
-    getTeamStats
+    getTeamStats,
+    addManualCandidate
 };

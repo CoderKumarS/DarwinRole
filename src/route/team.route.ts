@@ -11,7 +11,8 @@ import {
     addOpenRole,
     removeOpenRole,
     getTeamStats,
-    getTeamById
+    getTeamById,
+    addManualCandidate
 } from "#controller/team.controller.js";
 
 import { sendInvitations as sendInvitationsController } from "#controller/invitation.controller.js";
@@ -57,6 +58,9 @@ router.route("/:id/open-roles")
 
 router.route("/:id/open-roles/:roleId")
     .delete(removeOpenRole); // Remove role from open positions
+
+router.route("/:id/manual-candidate")
+    .post(addManualCandidate); // Add candidate manually and invite
 
 import { triggerFallback } from "#controller/fallback.controller.js";
 router.route("/:id/fallback")
