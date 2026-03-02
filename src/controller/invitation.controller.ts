@@ -43,8 +43,8 @@ export const sendInvitations = asyncHandler(async (req: Request, res: Response) 
     }
 
     // 3. Validate Team Status
-    if (team.status !== "DRAFT") {
-        throw new ApiError(400, "Invitations can only be sent for DRAFT teams");
+    if (team.status !== "DRAFT" && team.status !== "INVITATIONS_SENT") {
+        throw new ApiError(400, "Invitations can only be sent for DRAFT teams or teams that have not yet sent invitations");
     }
 
     // 4. Validate Team Members
@@ -98,16 +98,13 @@ export const sendInvitations = asyncHandler(async (req: Request, res: Response) 
     );
 
     // 6. Update Team Status
+
     await updateTeamStatus(teamId as string, "INVITATIONS_SENT");
-
-
 
     // Re-evaluate team status
     if (teamId) {
         await syncTeamStatus(teamId as string);
     }
-
-
 
     return res.status(200).json(
         new ApiResponse(200, { invitations, teamStatus: "INVITATIONS_SENT" }, "Invitations sent successfully")

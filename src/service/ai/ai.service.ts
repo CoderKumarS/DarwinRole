@@ -54,8 +54,11 @@ class AIService {
       Project Details:
       Name: ${projectData.name}
       Description: ${projectData.description}
-      Tags: ${projectData.tags?.join(", ")}
-
+      Tags: ${projectData.keywords?.join(", ")}
+      Complexity Level: ${projectData.complexityLevel}
+      Budget: ${projectData.budget}
+      Duration: ${projectData.duration}
+      
       Existing Roles in Database:
       ${JSON.stringify(existingRolesContext, null, 2)}
 

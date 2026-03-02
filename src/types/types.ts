@@ -26,15 +26,6 @@ export type RequestHandler = (
     next: NextFunction
 ) => Promise<any> | any;
 
-// 4. ImageKit Response
-export interface IImageKitResponse {
-    fileId: string;
-    name: string;
-    url: string;
-    thumbnailUrl: string;
-    // add any other fields you use
-}
-
 // 5. Access Token JWT Payload
 export interface accessTokenJWTPayload extends JwtPayload {
     _id: string;
