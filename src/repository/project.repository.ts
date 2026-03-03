@@ -11,8 +11,24 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
 
     return await Project.aggregate([
         { $match: matchQuery },
-        { $lookup: { from: "employees", localField: "manager", foreignField: "_id", as: "managerDetails" } },
+        {
+            $lookup: {
+                from: "employees",
+                localField: "manager",
+                foreignField: "_id",
+                as: "managerDetails",
+                pipeline: [{ $project: { password: 0, refreshToken: 0 } }]
+            }
+        },
         { $unwind: { path: "$managerDetails", preserveNullAndEmptyArrays: true } },
+        {
+            $lookup: {
+                from: "teams",
+                localField: "_id",
+                foreignField: "project",
+                as: "teams"
+            }
+        },
         {
             $lookup: {
                 from: "invitations",
@@ -33,26 +49,7 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
                 as: "acceptedInvitation"
             }
         },
-        {
-            $lookup: {
-                from: "teams",
-                localField: "_id",
-                foreignField: "project",
-                as: "teams"
-            }
-        },
-        // We filter projects first based on whether user is a member of ANY team or has an invitation
-        {
-            $match: userRole === "Employee" ? {
-                $or: [
-                    { "teams.members.employee": new Types.ObjectId(userId) },
-                    { "acceptedInvitation": { $ne: [] } }
-                ]
-            } : {}
-        },
-        // Then we unwind teams to get stats (note: if multiple teams, project might show multiple times)
-        { $unwind: { path: "$teams", preserveNullAndEmptyArrays: true } },
-        // Re-filter after unwind to ensure we show the relevant team info
+        // Filter projects based on membership or invitation for Employees
         {
             $match: userRole === "Employee" ? {
                 $or: [
@@ -63,11 +60,70 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
         },
         {
             $addFields: {
-                totalRolesCount: { $size: { $ifNull: ["$requiredRoles", []] } },
-                teamStatus: { $ifNull: ["$teamDetails.status", "NOT_FOUND"] },
-                teamName: { $ifNull: ["$teamDetails.name", null] },
-                teamId: { $ifNull: ["$teamDetails._id", null] },
-                filledRolesCount: { $size: { $ifNull: ["$teamDetails.members", []] } }
+                // If multiple teams, join names. If one, show one. If none, null.
+                teamName: {
+                    $cond: {
+                        if: { $gt: [{ $size: "$teams" }, 0] },
+                        then: {
+                            $reduce: {
+                                input: "$teams.name",
+                                initialValue: "",
+                                in: {
+                                    $cond: {
+                                        if: { $eq: ["$$value", ""] },
+                                        then: "$$this",
+                                        else: { $concat: ["$$value", ", ", "$$this"] }
+                                    }
+                                }
+                            }
+                        },
+                        else: null
+                    }
+                },
+                filledRolesCount: {
+                    $reduce: {
+                        input: "$teams.members",
+                        initialValue: 0,
+                        in: { $add: ["$$value", { $size: { $ifNull: ["$$this", []] } }] }
+                    }
+                },
+                totalOpenRolesCount: {
+                    $reduce: {
+                        input: "$teams.openRoles",
+                        initialValue: 0,
+                        in: {
+                            $add: [
+                                "$$value",
+                                {
+                                    $reduce: {
+                                        input: { $ifNull: ["$$this", []] },
+                                        initialValue: 0,
+                                        in: { $add: ["$$value", { $ifNull: ["$$this.count", 0] }] }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            $addFields: {
+                totalRolesCount: { $add: ["$filledRolesCount", "$totalOpenRolesCount"] },
+                teamStatus: {
+                    $cond: {
+                        if: { $eq: [{ $size: "$teams" }, 1] },
+                        then: { $arrayElemAt: ["$teams.status", 0] },
+                        else: { $cond: { if: { $gt: [{ $size: "$teams" }, 1] }, then: "MULTIPLE", else: "NOT_FOUND" } }
+                    }
+                },
+                teamId: {
+                    $cond: {
+                        if: { $eq: [{ $size: "$teams" }, 1] },
+                        then: { $arrayElemAt: ["$teams._id", 0] },
+                        else: null
+                    }
+                }
             }
         },
         {

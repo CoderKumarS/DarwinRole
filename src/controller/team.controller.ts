@@ -43,11 +43,6 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(403, "You are not authorized for this project");
     }
 
-    const existingTeam = await findTeamByProject(String(projectId));
-    if (existingTeam) {
-        throw new ApiError(409, `A team already exists for this project: "${existingTeam.name}". Delete or edit the existing team instead.`);
-    }
-
     const team = await createTeam({
         name,
         project: projectId,

@@ -29,7 +29,7 @@ const verifyJWT = asyncHandler(async (req: Request, _: Response, next: NextFunct
         ) as accessTokenJWTPayload;
 
         // check if user exists
-        const employee = await employeeModel.findById(decodedToken?._id).select("-password -refreshToken");
+        const employee = await employeeModel.findById(decodedToken?._id);
         if (!employee) {
             throw new ApiError(401, "Invalid access token");
         }

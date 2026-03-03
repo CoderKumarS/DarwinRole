@@ -4,6 +4,7 @@ import { ApiError } from "#utils/apiError.js";
 import { ApiResponse } from "#utils/apiResponse.js";
 import Project from "#model/project.model.js";
 import Role from "#model/role.model.js";
+import Team from "#model/team.model.js";
 import { aiService } from "#service/ai/ai.service.js";
 import { aiUsageService } from "#service/ai/usage.service.js";
 
@@ -29,9 +30,10 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
     const allExistingRoles = await Role.find({}).lean();
 
     // 3️⃣ Call AI Service with project and existing roles
+    const { name: teamName, teamType, teamId } = req.body;
     let aiResponse;
     try {
-        aiResponse = await aiService.generateRoles(project, allExistingRoles);
+        aiResponse = await aiService.generateRoles(project, allExistingRoles, teamName, teamType);
     } catch (error) {
         throw new ApiError(500, `AI role generation failed ${error}`);
     }
@@ -70,8 +72,27 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         ? await Role.insertMany(finalizedNewRoles)
         : [];
 
-    // Combine for response
+    // Combine for response context
     const fullRoleList = [...createdRoles, ...recommendedExistingRoles];
+
+    // 6️⃣ If teamId provided, update team suggestions
+    let updatedTeam = null;
+    if (teamId) {
+        const team = await Team.findOne({ _id: teamId, project: projectId as any });
+        if (team) {
+            team.suggestions = fullRoleList.map(r => ({
+                role: r._id as any,
+                candidates: []
+            }));
+            await (team as any).save();
+            updatedTeam = await Team.findById(teamId)
+                .populate('members.employee')
+                .populate('members.role')
+                .populate('openRoles.role')
+                .populate('suggestions.role')
+                .populate('suggestions.candidates.employee');
+        }
+    }
 
     // Track usage (fire-and-forget)
     aiUsageService.trackUsage({
@@ -90,6 +111,7 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
     return res.status(201).json(
         new ApiResponse(201, {
             roles: fullRoleList,
+            team: updatedTeam,
             created: createdRoles.length,
             recommended: recommendedExistingRoles.length
         }, message)

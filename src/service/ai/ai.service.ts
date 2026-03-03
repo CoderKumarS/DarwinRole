@@ -42,7 +42,7 @@ class AIService {
     return JSON.parse(cleaned);
   }
 
-  async generateRoles(projectData: any, existingRoles: any[] = []) {
+  async generateRoles(projectData: any, existingRoles: any[] = [], teamName?: string, teamType?: string) {
     const existingRolesContext = existingRoles.map(r => ({
       id: r._id,
       roleName: r.roleName,
@@ -59,6 +59,9 @@ class AIService {
       Budget: ${projectData.budget}
       Duration: ${projectData.duration}
       
+      ${teamName ? `Target Team Name: ${teamName}` : ''}
+      ${teamType ? `Target Team Type: ${teamType}` : ''}
+
       Existing Roles in Database:
       ${JSON.stringify(existingRolesContext, null, 2)}
 

@@ -2,11 +2,11 @@ import Employee from "#model/employee.model.js";
 import { Types } from "mongoose";
 
 export const findEmployeeByEmail = async (email: string) => {
-    return await Employee.findOne({ email });
+    return await Employee.findOne({ email }).select("+password");
 };
 
 export const findEmployeeById = async (id: string) => {
-    return await Employee.findById(id);
+    return await Employee.findById(id).select("+refreshToken");
 };
 
 export const createEmployee = async (data: any) => {
@@ -18,7 +18,7 @@ export const updateEmployeeById = async (id: string, updateData: any) => {
         id,
         { $set: updateData },
         { new: true, runValidators: true }
-    ).select("-password -refreshToken");
+    );
 };
 
 export const findEmployeeByEmailOrName = async (email: string, name: string) => {
@@ -28,7 +28,7 @@ export const findEmployeeByEmailOrName = async (email: string, name: string) => 
 };
 
 export const findEmployeeByIdAndExcludeSensitives = async (id: string) => {
-    return await Employee.findById(id).select("-password");
+    return await Employee.findById(id);
 };
 
 export const clearRefreshToken = async (id: string) => {
