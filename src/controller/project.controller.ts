@@ -167,6 +167,8 @@ export const updateProjectStatus = asyncHandler(async (req: Request, res: Respon
     return res.status(200).json(new ApiResponse(200, project, "Project status updated successfully"));
 });
 
+import { QueryParser } from "#utils/queryParser.js";
+
 /**
  * @desc Get project statistics with aggregation
  * @route GET /api/projects/stats
@@ -176,7 +178,18 @@ export const getProjectStats = asyncHandler(async (req: Request, res: Response) 
     const user = (req as any).user;
     const userId = user?._id;
     const userRole = user?.role;
+    const { q } = req.query;
 
-    const stats = await getProjectListWithStats(String(userId), userRole);
+    let advancedQuery = {};
+    if (q) {
+        try {
+            const parser = new QueryParser(String(q));
+            advancedQuery = parser.parse();
+        } catch (error: any) {
+            throw new ApiError(400, `Invalid search query: ${error.message}`);
+        }
+    }
+
+    const stats = await getProjectListWithStats(String(userId), userRole, advancedQuery);
     return res.status(200).json(new ApiResponse(200, stats, "Project statistics fetched successfully"));
 });

@@ -2,14 +2,14 @@ import Project from "#model/project.model.js";
 import Team from "#model/team.model.js";
 import { Types } from "mongoose";
 
-export const getProjectListWithStats = async (userId: string, userRole: string) => {
+export const getProjectListWithStats = async (userId: string, userRole: string, advancedQuery: any = {}) => {
     const matchQuery: any = {};
 
     if (userRole === "Manager") {
         matchQuery.manager = new Types.ObjectId(userId);
     }
 
-    return await Project.aggregate([
+    const pipeline: any[] = [
         { $match: matchQuery },
         {
             $lookup: {
@@ -26,7 +26,30 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
                 from: "teams",
                 localField: "_id",
                 foreignField: "project",
-                as: "teams"
+                as: "teams",
+                pipeline: [
+                    {
+                        $lookup: {
+                            from: "employees",
+                            localField: "members.employee",
+                            foreignField: "_id",
+                            as: "memberDetails"
+                        }
+                    },
+                    {
+                        $addFields: {
+                            memberNames: "$memberDetails.name"
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            $lookup: {
+                from: "roles",
+                localField: "_id",
+                foreignField: "project",
+                as: "roles"
             }
         },
         {
@@ -60,6 +83,24 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
         },
         {
             $addFields: {
+                teamNames: "$teams.name",
+                teamTypes: "$teams.teamType",
+                allTeamStatuses: "$teams.status",
+                allMemberNames: {
+                    $reduce: {
+                        input: "$teams.memberNames",
+                        initialValue: [],
+                        in: { $setUnion: ["$$value", { $ifNull: ["$$this", []] }] }
+                    }
+                },
+                teamsCount: { $size: "$teams" },
+                allSkills: {
+                    $reduce: {
+                        input: "$roles.requiredSkills",
+                        initialValue: [],
+                        in: { $setUnion: ["$$value", "$$this.skillName"] }
+                    }
+                },
                 // If multiple teams, join names. If one, show one. If none, null.
                 teamName: {
                     $cond: {
@@ -123,20 +164,33 @@ export const getProjectListWithStats = async (userId: string, userRole: string) 
                         then: { $arrayElemAt: ["$teams._id", 0] },
                         else: null
                     }
+                },
+                durationValue: {
+                    $convert: {
+                        input: { $arrayElemAt: [{ $split: ["$duration", " "] }, 0] },
+                        to: "double",
+                        onError: 0,
+                        onNull: 0
+                    }
                 }
             }
         },
+        // Apply advanced query matching
+        { $match: advancedQuery },
         {
             $project: {
                 _id: 1, name: 1, description: 1, status: 1,
                 managerName: "$managerDetails.name",
                 totalRolesCount: 1, filledRolesCount: 1,
                 teamStatus: 1, teamName: 1, teamId: 1,
-                createdAt: 1, updatedAt: 1
+                createdAt: 1, updatedAt: 1,
+                complexityLevel: 1, budget: 1, duration: 1 // Include these for frontend display if needed
             }
         },
         { $sort: { createdAt: -1 } }
-    ]);
+    ];
+
+    return await Project.aggregate(pipeline);
 };
 
 export const findProjectById = async (id: string) => {
