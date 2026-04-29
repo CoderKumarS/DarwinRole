@@ -36,6 +36,8 @@ const roleSuggestionSchema = new Schema(
             required: true,
         },
         candidates: [suggestedCandidateSchema],
+        // true while background AI candidate analysis is running for this role
+        candidatesGenerating: { type: Boolean, default: false },
     },
     { _id: false }
 );
@@ -122,6 +124,8 @@ const teamSchema = new Schema<ITeam>(
             recommendation: String,
             lastAnalyzedAt: Date,
         },
+        // Background AI role generation status flag
+        aiRolesGenerating: { type: Boolean, default: false },
     },
     { timestamps: true }
 );

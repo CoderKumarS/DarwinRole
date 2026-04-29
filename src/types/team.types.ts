@@ -37,6 +37,7 @@ export interface ISuggestionCandidate {
 export interface IRoleSuggestion {
   role: Types.ObjectId;
   candidates: ISuggestionCandidate[];
+  candidatesGenerating?: boolean;
 }
 
 export interface IAITeamAnalysis {
@@ -74,6 +75,9 @@ export interface ITeam {
   suggestions: IRoleSuggestion[];
 
   aiAnalysis?: IAITeamAnalysis;
+
+  // Signals that background AI role recommendation is in progress
+  aiRolesGenerating?: boolean;
 
   createdAt?: Date;
   updatedAt?: Date;

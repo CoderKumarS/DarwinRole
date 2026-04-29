@@ -3,7 +3,6 @@ import type { Request, Response } from "express";
 import { findTeamById } from "#repository/team.repository.js";
 import { createInvitation } from "#repository/invitation.repository.js";
 import { markAsRead, createNotification } from "#repository/notification.repository.js";
-import { findEmployeeById } from "#repository/employee.repository.js";
 import { findProjectById } from "#repository/project.repository.js";
 import { findRoleById } from "#repository/role.repository.js";
 import { ApiError } from "#utils/apiError.js";

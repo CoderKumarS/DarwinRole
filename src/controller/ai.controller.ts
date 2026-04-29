@@ -7,6 +7,7 @@ import Role from "#model/role.model.js";
 import Team from "#model/team.model.js";
 import { aiService } from "#service/ai/ai.service.js";
 import { aiUsageService } from "#service/ai/usage.service.js";
+import { RecommendationService } from "#service/recommendation.service.js";
 
 const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
     const { id: projectId } = req.params;
@@ -42,10 +43,41 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(500, "Invalid AI response format");
     }
 
-    // 4️⃣ Process Recommended Existing Roles
-    const recommendedExistingRoles = allExistingRoles.filter(r =>
+    // 4️⃣ Process Recommended Existing Roles (Clone if from another project)
+    const rawRecommendedRoles = allExistingRoles.filter(r =>
         aiResponse.recommendedExistingRoleIds?.includes(String(r._id))
     );
+
+    const projectExistingRoles = await Role.find({ project: projectId as any }).lean();
+    const projectExistingNames = new Map(projectExistingRoles.map(r => [r.roleName.toLowerCase().trim(), r]));
+
+    const recommendedExistingRoles = [];
+    const rolesToClone = [];
+
+    for (const r of rawRecommendedRoles) {
+        if (String(r.project) === String(projectId)) {
+            recommendedExistingRoles.push(r);
+        } else {
+            // It's from another project. Check if a role with same name already exists in THIS project.
+            const existing = projectExistingNames.get(r.roleName.toLowerCase().trim());
+            if (existing) {
+                recommendedExistingRoles.push(existing);
+            } else {
+                // Prepare for cloning
+                rolesToClone.push({
+                    project: project._id,
+                    roleName: r.roleName,
+                    description: r.description,
+                    requiredSkills: r.requiredSkills,
+                    numberOfPositions: r.numberOfPositions,
+                    priorityLevel: r.priorityLevel
+                });
+            }
+        }
+    }
+
+    const clonedRoles = rolesToClone.length > 0 ? await Role.insertMany(rolesToClone) : [];
+    const allProjectRoles = [...recommendedExistingRoles, ...clonedRoles];
 
     // 5️⃣ Process New Roles (Sanitize and Insert)
     const newRolesToCreate = (aiResponse.newRoles || []).slice(0, 10).map((role: any) => ({
@@ -62,18 +94,20 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         priorityLevel: role.priorityLevel || 1,
     }));
 
-    // Filter out duplicates (by name) just in case AI suggested something that exists for THIS project
-    const projectExistingRoles = await Role.find({ project: project._id }).lean();
-    const projectExistingNames = new Set(projectExistingRoles.map(r => r.roleName.toLowerCase().trim()));
+    // Re-check existing names including recently cloned ones
+    const currentProjectNames = new Set([
+        ...projectExistingNames.keys(),
+        ...clonedRoles.map(r => r.roleName.toLowerCase().trim())
+    ]);
 
-    const finalizedNewRoles = newRolesToCreate.filter((r: any) => !projectExistingNames.has(r.roleName.toLowerCase().trim()));
+    const finalizedNewRoles = newRolesToCreate.filter((r: any) => !currentProjectNames.has(r.roleName.toLowerCase().trim()));
 
     const createdRoles = finalizedNewRoles.length > 0
         ? await Role.insertMany(finalizedNewRoles)
         : [];
 
     // Combine for response context
-    const fullRoleList = [...createdRoles, ...recommendedExistingRoles];
+    const fullRoleList = [...createdRoles, ...allProjectRoles];
 
     // 6️⃣ If teamId provided, update team suggestions
     let updatedTeam = null;
@@ -85,6 +119,12 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
                 candidates: []
             }));
             await (team as any).save();
+
+            // 🚀 Trigger automatic employee suggestions for each recommended/created role
+            // for (const r of fullRoleList) {
+            //     RecommendationService.runEmployeeSuggestion(String(teamId), String(r._id), String(managerId));
+            // }
+
             updatedTeam = await Team.findById(teamId)
                 .populate('members.employee')
                 .populate('members.role')
@@ -106,13 +146,13 @@ const aiGenerateRoles = asyncHandler(async (req: Request, res: Response) => {
         status: 'success'
     });
 
-    const message = `${createdRoles.length} new role(s) created, ${recommendedExistingRoles.length} existing role(s) recommended.`;
+    const message = `${createdRoles.length} new role(s) created, ${clonedRoles.length} role(s) cloned, ${recommendedExistingRoles.length} existing role(s) reused.`;
 
     return res.status(201).json(
         new ApiResponse(201, {
             roles: fullRoleList,
             team: updatedTeam,
-            created: createdRoles.length,
+            created: createdRoles.length + clonedRoles.length,
             recommended: recommendedExistingRoles.length
         }, message)
     );

@@ -25,6 +25,8 @@ import Employee from "#model/employee.model.js";
 import { createInvitation, findActiveInvitationForRole } from "#repository/invitation.repository.js";
 import { createNotification } from "#repository/notification.repository.js";
 
+import { RecommendationService } from "#service/recommendation.service.js";
+
 /**
  * @description Create a draft team
  * @route POST /api/v1/teams/draft
@@ -58,7 +60,8 @@ const createDraftTeam = asyncHandler(async (req: Request, res: Response) => {
 
     await syncProjectStatus(projectId);
 
-    return res.status(201).json(new ApiResponse(201, team, "Draft team created successfully"));
+    // Role generation is triggered by the frontend immediately after team creation
+    return res.status(201).json(new ApiResponse(201, team, "Draft team created successfully."));
 });
 
 /**
@@ -382,28 +385,52 @@ const addOpenRole = asyncHandler(async (req: Request, res: Response) => {
     const team = await findTeamById(teamId as string);
     if (!team) throw new ApiError(404, "Team not found");
     if (team.manager.toString() !== String(managerId)) throw new ApiError(403, "Not authorized");
-    if (!['DRAFT', 'INVITATIONS_SENT'].includes(team.status)) {
+    if (!['DRAFT', 'INVITATIONS_SENT', 'WAITING'].includes(team.status)) {
         throw new ApiError(400, "Cannot modify open roles after team is ACTIVE or COMPLETED");
     }
 
     const role = await findRoleById(roleId as string);
     if (!role) throw new ApiError(404, "Role not found");
+
+    // If the role belongs to a different project, clone it into this team's project
+    let effectiveRoleId = String(roleId);
     if (role.project.toString() !== team.project.toString()) {
-        throw new ApiError(400, "Role does not belong to this team's project");
+        const RoleModel = (await import("#model/role.model.js")).default;
+        // Check if a role with the same name already exists in this project
+        const existingClone = await RoleModel.findOne({
+            project: team.project,
+            roleName: role.roleName
+        });
+
+        if (existingClone) {
+            effectiveRoleId = String(existingClone._id);
+        } else {
+            const cloned = await RoleModel.create({
+                project: team.project,
+                roleName: role.roleName,
+                description: role.description ?? '',
+                requiredSkills: role.requiredSkills,
+                numberOfPositions: role.numberOfPositions,
+                priorityLevel: role.priorityLevel
+            });
+            effectiveRoleId = String((cloned as any)._id);
+        }
     }
 
-    const existing = team.openRoles.find(or => or.role.toString() === roleId);
+    const existing = team.openRoles.find(or => or.role.toString() === effectiveRoleId);
     if (existing) {
         const newCount = existing.count + parsedCount;
         if (newCount > 20) throw new ApiError(400, "Total count cannot exceed 20 for a single role");
         existing.count = newCount;
     } else {
-        team.openRoles.push({ role: new Types.ObjectId(roleId), count: parsedCount, addedAt: new Date() });
+        team.openRoles.push({ role: new Types.ObjectId(effectiveRoleId), count: parsedCount, addedAt: new Date() });
     }
 
     await team.save();
-    const populated = await team.populate('openRoles.role');
-    return res.status(200).json(new ApiResponse(200, populated, "Role added to open positions successfully"));
+
+    // Candidate suggestion is triggered by the frontend immediately after role is added
+    const populated = await team.populate(['openRoles.role', 'suggestions.role']);
+    return res.status(200).json(new ApiResponse(200, populated, "Role added to open positions successfully."));
 });
 
 /**
@@ -526,6 +553,8 @@ const addManualCandidate = asyncHandler(async (req: Request, res: Response) => {
         throw new ApiError(400, "An invitation is already pending for this role. Cancel it before sending a new one.");
     }
 
+    const allocationPercentage = req.body.allocationPercentage || 100;
+
     const project = await findProjectById(String(team.project));
     const invitation = await createInvitation({
         team: teamId,
@@ -534,6 +563,7 @@ const addManualCandidate = asyncHandler(async (req: Request, res: Response) => {
         role: roleId,
         invitedBy: managerId,
         status: "PENDING",
+        allocationPercentage,
         expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000)
     });
 
